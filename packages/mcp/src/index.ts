@@ -908,7 +908,7 @@ const TOOLS: Tool[] = [
         updated_since: {
           type: 'string',
           description:
-            'ISO 8601 date-time. Filters on last_inbound_at. Defaults to now minus 7 days; more ' +
+            'RFC 3339 date-time or YYYY-MM-DD date (midnight UTC). Filters on last_inbound_at. Defaults to now minus 7 days; more ' +
             'than 90 days back is rejected.',
         },
         include_test: { type: 'boolean', description: 'Include test conversations. Defaults to false.' },

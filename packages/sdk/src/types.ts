@@ -145,7 +145,12 @@ export interface Campaign {
   brand_name?: string;
   org_id?: string;
   org_name?: string;
-  campaign_status?: string;
+  /**
+   * Registration status reported by the registrar (for example
+   * `MNO_PROVISIONED`); null until the campaign is submitted for registration.
+   * The campaign's lifecycle status is `status` in GET /hierarchy.
+   */
+  campaign_status?: string | null;
   /** Short internal note set in the dashboard; null when unset. */
   notes?: string | null;
   created_at?: string;
@@ -317,7 +322,7 @@ export interface ContactListEmailCounts {
 
 /** Why an import side failed, safe to show an end user. */
 export interface ContactListImportError {
-  /** Stable: a fixable reason such as `TAG_COLUMN_TOO_MANY_TAGS`, or `IMPORT_FAILED` for an internal failure. */
+  /** Stable: a fixable reason such as `TAG_COLUMN_TOO_MANY_TAGS`, `IMPORT_FAILED` for an internal failure, or after a phone-type analysis that could not finish `LOOKUP_STOPPED_REFUNDED`, `LOOKUP_STOPPED` or `LOOKUP_REFUND_REVIEW` (analyze the list again). */
   code: string;
   message: string;
 }
@@ -1084,8 +1089,11 @@ export interface Project {
   suppression_tags?: ProjectTagRef[];
   org_id?: string;
   org_name?: string;
-  /** null for survey projects. */
-  message_text?: string | null;
+  /**
+   * The message body. For a survey, the text of its first (intro) question;
+   * an empty string for a survey draft with no questions yet.
+   */
+  message_text?: string;
   created_at?: string;
   [key: string]: unknown;
 }
@@ -1130,8 +1138,8 @@ export interface ProjectDetail {
   status?: string;
   type?: ProjectType;
   protocol?: string;
-  /** null for survey projects. */
-  message_text?: string | null;
+  /** For a survey, the text of its first (intro) question; empty for a draft with no questions. */
+  message_text?: string;
   contact_list_ids?: string[];
   suppression_list_ids?: string[];
   /** Send to contacts carrying ANY of these tags, in union with `contact_list_ids`. */
@@ -2058,8 +2066,9 @@ export interface ConversationMessage {
 export interface ListConversationsQuery {
   project_id?: string;
   /**
-   * ISO 8601. Filters on last_inbound_at. Defaults to now minus 7 days on the
-   * API; more than 90 days back is a 400.
+   * RFC 3339 date-time or a YYYY-MM-DD date (read as midnight UTC). Filters on
+   * last_inbound_at. Defaults to now minus 7 days on the API; more than 90
+   * days back, or any other format, is a 400.
    */
   updated_since?: string;
   /** Defaults to false on the API. */

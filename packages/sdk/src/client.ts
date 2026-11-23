@@ -335,7 +335,10 @@ export class PoliticalCommsClient {
    * Billable per lookup, charged to the list's organization. Returns 202 with
    * `cost_cents` and `numbers_queued`, or 200 with `analysis.status`
    * `complete` (cost 0) when nothing is left to analyze; a run already in
-   * progress returns 202 with cost 0. An insufficient balance throws a 402
+   * progress returns 202 with cost 0. A `failed` list whose analysis stopped
+   * can be analyzed again, charged only for numbers not yet checked; a list
+   * still importing or segmenting, or awaiting support after a stopped
+   * analysis, throws a 400 `LIST_NOT_READY`. An insufficient balance throws a 402
    * `INSUFFICIENT_BALANCE` with nothing queued. The client sends an
    * Idempotency-Key automatically, so a retry is not charged twice. Poll
    * `getContactList` until `analysis.status` is `complete`, or subscribe to

@@ -294,7 +294,10 @@ class PoliticalCommsClient:
         Billable per lookup, charged to the list's organization. Returns 202
         with `cost_cents` and `numbers_queued`, or 200 with `analysis.status`
         `complete` (cost 0) when nothing is left to analyze; a run already in
-        progress returns 202 with cost 0. An insufficient balance raises a 402
+        progress returns 202 with cost 0. A `failed` list whose analysis stopped
+        can be analyzed again, charged only for numbers not yet checked; a list
+        still importing or segmenting, or awaiting support after a stopped
+        analysis, raises a 400 `LIST_NOT_READY`. An insufficient balance raises a 402
         `INSUFFICIENT_BALANCE` with nothing queued. The client sends an
         Idempotency-Key automatically, so a retry is not charged twice. Poll
         `get_contact_list` until `analysis.status` is `complete`, or subscribe
@@ -1208,8 +1211,8 @@ class PoliticalCommsClient:
 
         Lists conversations that have at least one inbound message, across
         every organization the key can access, sorted by ``last_inbound_at``
-        descending. ``updated_since`` is an ISO 8601 date-time filtering on
-        ``last_inbound_at`` (defaults to now minus 7 days; more than 90 days
+        descending. ``updated_since`` is an RFC 3339 date-time or a ``YYYY-MM-DD``
+        date (midnight UTC) filtering on ``last_inbound_at`` (defaults to now minus 7 days; more than 90 days
         back is a 400). ``include_test`` defaults to False. There is no
         status filter; filter the results client side.
 
