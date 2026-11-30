@@ -12,3 +12,8 @@ build/
 # OS / editor
 .DS_Store
 *.log
+
+# Local env files (never commit credentials)
+.env
+.env.*
+!.env.example
