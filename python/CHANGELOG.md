@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.23.1] - 2026-12-01
+
+### Fixed
+- `add_email_suppressions(reason=...)` documents its two accepted values, `"manual"` (default) and `"unsubscribe"`. Any other string returned a 500 from the API and now returns a 400 naming the field.
+
 ## [0.23.0] - 2026-11-18
 
 ### Added

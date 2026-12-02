@@ -1438,6 +1438,9 @@ class PoliticalCommsClient:
         Up to 5000 addresses per call. Malformed addresses come back in `invalid`
         rather than failing the batch.
 
+        ``reason`` is ``"manual"`` (the default) or ``"unsubscribe"``; any other
+        value is a 400.
+
         Once GA, also returns ``403 ENTITLEMENT_REQUIRED`` if the
         organization is not entitled to email; the error's
         ``body["details"]["entitlement"]`` is ``"email"``.

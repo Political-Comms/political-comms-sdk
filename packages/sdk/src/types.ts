@@ -2390,7 +2390,8 @@ export interface AddEmailSuppressionsRequest {
   scope: EmailSuppressionScope;
   /** 1-5000 addresses. */
   emails: string[];
-  reason?: string;
+  /** Why the addresses are suppressed. Defaults to 'manual'. Any other value is a 400. */
+  reason?: 'manual' | 'unsubscribe';
   /** Required when scope is 'identity'. */
   sender_identity_id?: string;
   /** Required when scope is 'domain'. */

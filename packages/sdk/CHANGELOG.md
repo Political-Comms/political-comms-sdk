@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.25.1] - 2026-12-01
+
+### Fixed
+- `AddEmailSuppressionsRequest.reason` is typed `'manual' | 'unsubscribe'` (default `'manual'`). It was typed `string`, but the API has only ever stored those two values: any other string returned a 500, and now returns a 400 naming the field.
+
 ## [0.25.0] - 2026-11-18
 
 ### Added
