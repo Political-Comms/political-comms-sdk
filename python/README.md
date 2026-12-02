@@ -327,6 +327,39 @@ for endpoint in page["data"]:
         print(endpoint["name"], endpoint["disabled_reason"])
 ```
 
+## Verify a webhook
+
+Every delivery carries `X-Timestamp` and `X-Webhook-Signature-V2`, an HMAC-SHA256 of
+`<timestamp>.<raw body>` keyed with the endpoint's signing secret. `verify_webhook_signature`
+checks the signature in constant time and refuses a delivery whose timestamp is more than
+five minutes from now, so a captured delivery cannot be replayed. Pass the body exactly as
+received, before any JSON parsing.
+
+```python
+import json
+import os
+
+from flask import Flask, request
+from political_comms import verify_webhook_signature
+
+app = Flask(__name__)
+
+
+@app.post("/webhooks")
+def receive():
+    valid = verify_webhook_signature(
+        request.get_data(),
+        request.headers.get("X-Webhook-Signature-V2"),
+        request.headers.get("X-Timestamp"),
+        os.environ["WEBHOOK_SECRET"],
+    )
+    if not valid:
+        return "", 401
+
+    event = json.loads(request.get_data())
+    return "", 200
+```
+
 ## Email
 
 The `/v1/email` surface is wrapped in full: sending domains, sender identities,

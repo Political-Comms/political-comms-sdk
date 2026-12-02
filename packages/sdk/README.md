@@ -315,6 +315,34 @@ for (const endpoint of page.data) {
 }
 ```
 
+## Verify a webhook
+
+Every delivery carries `X-Timestamp` and `X-Webhook-Signature-V2`, an HMAC-SHA256 of
+`<timestamp>.<raw body>` keyed with the endpoint's signing secret. `verifyWebhookSignature`
+checks the signature in constant time and refuses a delivery whose timestamp is more than
+five minutes from now, so a captured delivery cannot be replayed. Pass the body exactly as
+received, before any JSON parsing.
+
+```ts
+import express from 'express';
+import { verifyWebhookSignature } from '@political-comms/sdk';
+
+const app = express();
+
+app.post('/webhooks', express.raw({ type: 'application/json' }), async (req, res) => {
+  const valid = await verifyWebhookSignature({
+    payload: req.body,
+    signature: req.get('X-Webhook-Signature-V2'),
+    timestamp: req.get('X-Timestamp'),
+    secret: process.env.WEBHOOK_SECRET!,
+  });
+  if (!valid) return res.sendStatus(401);
+
+  const event = JSON.parse(req.body.toString('utf8'));
+  res.sendStatus(200);
+});
+```
+
 ## Conversations
 
 A conversation is one thread between one of your sending numbers and one

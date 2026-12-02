@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.24.0] - 2026-12-02
+
+### Added
+- `verify_webhook_signature(payload, signature, timestamp, secret, tolerance_seconds=300)` checks a webhook delivery against the new `X-Webhook-Signature-V2` header, which signs the `X-Timestamp` header together with the raw body. It returns `False` for a wrong signature, a missing header, or a timestamp more than `tolerance_seconds` from now, so a captured delivery cannot be replayed later. The comparison is constant time. The body-only `X-Webhook-Signature` header is still sent.
+
 ## [0.23.1] - 2026-12-01
 
 ### Fixed

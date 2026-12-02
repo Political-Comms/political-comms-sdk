@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.26.0] - 2026-12-02
+
+### Added
+- `verifyWebhookSignature({ payload, signature, timestamp, secret, toleranceSeconds })` checks a webhook delivery against the new `X-Webhook-Signature-V2` header, which signs the `X-Timestamp` header together with the raw body. It resolves `false` for a wrong signature, a missing header, or a timestamp more than `toleranceSeconds` (default 300) from now, so a captured delivery cannot be replayed later. The comparison is constant time and uses Web Crypto, so it runs on Node 20+ and edge runtimes with no dependency. The body-only `X-Webhook-Signature` header is still sent.
+
 ## [0.25.1] - 2026-12-01
 
 ### Fixed
