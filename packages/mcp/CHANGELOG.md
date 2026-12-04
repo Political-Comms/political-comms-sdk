@@ -4,7 +4,7 @@
 
 ### Added
 - `create_project` takes `link_tracking_links` (up to 3 tracked links per message, in tag order: `{tracking_url}`, `{tracking_url_2}`, `{tracking_url_3}`, each with `destination_url`, up to 10 `param_fields`, and `fallback_url`). The single-link fields stay as aliases for the first link.
-- Requires `@political-comms/sdk` ^0.25.0.
+- Requires `@political-comms/sdk` ^0.26.0.
 
 ## [0.23.0] - 2026-11-17
 

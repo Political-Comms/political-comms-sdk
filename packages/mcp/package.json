@@ -40,6 +40,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@political-comms/sdk": "^0.25.0"
+    "@political-comms/sdk": "^0.26.0"
   }
 }
