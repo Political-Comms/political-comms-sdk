@@ -32,7 +32,7 @@ const SERVER_INSTRUCTIONS =
   'advocacy organizations, fundraisers, and elected officials. Use these tools to inspect ' +
   'organizations, projects, contact lists, analytics, and billing, and to create, test, and ' +
   'schedule compliant political SMS and MMS sends. An API key is required via the ' +
-  'POLITICAL_COMMS_API_KEY environment variable (created in the dashboard under Admin > API). ' +
+  'POLITICAL_COMMS_API_KEY environment variable (created in the dashboard under Admin > Settings > API and webhooks). ' +
   'The write tools create_project, test_project, schedule_project, start_project, ' +
   'add_project_recipient, reply_to_conversation, schedule_email_campaign, ' +
   'resume_email_campaign, add_email_campaign_recipient, add_tag_contacts, and import_contact_list ' +
@@ -1558,7 +1558,7 @@ function recoveryHint(err: PoliticalCommsError): string {
   if (err.statusCode === 401) {
     return (
       'The API key is missing or invalid. A human must create a key in the Political Comms ' +
-      'dashboard (Admin > API) and set it as the POLITICAL_COMMS_API_KEY environment variable ' +
+      'dashboard (Admin > Settings > API and webhooks) and set it as the POLITICAL_COMMS_API_KEY environment variable ' +
       'for this MCP server.'
     );
   }
@@ -2006,7 +2006,7 @@ async function start(): Promise<void> {
     } catch (cause) {
       return errorResult(
         (cause instanceof Error ? cause.message : String(cause)) +
-          ' A human must create a key in the Political Comms dashboard (Admin > API) and set ' +
+          ' A human must create a key in the Political Comms dashboard (Admin > Settings > API and webhooks) and set ' +
           'POLITICAL_COMMS_API_KEY in this MCP server configuration.',
       );
     }

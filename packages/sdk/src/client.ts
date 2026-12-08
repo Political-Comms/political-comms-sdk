@@ -159,7 +159,7 @@ export class PoliticalCommsClient {
       throw new Error(
         'Missing Political Comms API key. Pass { apiKey } to PoliticalCommsClient or set the ' +
           'POLITICAL_COMMS_API_KEY environment variable. Keys are created in the dashboard ' +
-          'under Admin > API.',
+          'under Admin > Settings > API and webhooks.',
       );
     }
     this.apiKey = apiKey;

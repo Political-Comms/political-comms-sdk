@@ -59,7 +59,7 @@ class PoliticalCommsClient:
             raise ValueError(
                 "Missing Political Comms API key. Pass api_key to PoliticalCommsClient or set "
                 "the POLITICAL_COMMS_API_KEY environment variable. Keys are created in the "
-                "dashboard under Admin > API."
+                "dashboard under Admin > Settings > API and webhooks."
             )
         self._api_key = key
         self._max_retries = max_retries

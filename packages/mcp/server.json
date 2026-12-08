@@ -18,7 +18,7 @@
       },
       "environmentVariables": [
         {
-          "description": "Political Comms API key (pc_live_*), created by a human operator in the dashboard under Admin > API",
+          "description": "Political Comms API key (pc_live_*), created by a human operator in the dashboard under Admin > Settings > API and webhooks",
           "isRequired": true,
           "format": "string",
           "isSecret": true,

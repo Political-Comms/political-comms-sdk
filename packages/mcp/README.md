@@ -2,7 +2,7 @@
 
 MCP (Model Context Protocol) server for the [Political Comms](https://politicalcomms.com/) REST API. Lets Claude and other MCP clients inspect organizations, projects, contact lists, analytics, and billing, and create, test, and schedule compliant political SMS and MMS sends in the US.
 
-Runs over stdio. Requires Node 20 or later and a Political Comms API key (created in the dashboard under Admin > API, prefixed `pc_live_`).
+Runs over stdio. Requires Node 20 or later and a Political Comms API key (created in the dashboard under Admin > Settings > API and webhooks, prefixed `pc_live_`).
 
 ## Setup
 

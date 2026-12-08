@@ -15,7 +15,7 @@ The API surface covers Projects (compose, test, schedule, send, and triggered pr
 
 ## Authentication
 
-Every client authenticates with an API key passed in the `X-API-Key` header. Keys are created in the dashboard under Admin > API and are prefixed `pc_live_`. All packages read the `POLITICAL_COMMS_API_KEY` environment variable by default.
+Every client authenticates with an API key passed in the `X-API-Key` header. Keys are created in the dashboard under Admin > Settings > API and webhooks and are prefixed `pc_live_`. All packages read the `POLITICAL_COMMS_API_KEY` environment variable by default.
 
 ## Development
 

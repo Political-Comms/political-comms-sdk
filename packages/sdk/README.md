@@ -14,7 +14,7 @@ npm install @political-comms/sdk
 
 ## Authentication
 
-Requests authenticate with an API key in the `X-API-Key` header. Keys are created in the dashboard under Admin > API and are prefixed `pc_live_`.
+Requests authenticate with an API key in the `X-API-Key` header. Keys are created in the dashboard under Admin > Settings > API and webhooks and are prefixed `pc_live_`.
 
 Set the key in the environment:
 
