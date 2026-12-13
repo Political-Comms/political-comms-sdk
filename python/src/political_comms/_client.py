@@ -1000,6 +1000,61 @@ class PoliticalCommsClient:
         """
         return self._request("GET", f"/projects/{id}/throughput")
 
+    def list_project_recipients(
+        self,
+        id: str,
+        *,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        status: Optional[str] = None,
+        search: Optional[str] = None,
+        tag_id: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /projects/{id}/recipients
+
+        Keyset-paginated: the page is ``result["data"]["data"]`` with
+        ``has_more`` and ``next_cursor`` beside it; pass ``next_cursor`` back as
+        ``cursor``. ``limit`` is 1 to 200 (default 50); ``status`` is
+        ``"delivered"``, ``"sent"`` or ``"failed"``; ``search`` is a phone prefix
+        of 3 or more digits; ``tag_id`` keeps one tag's recipients. Each row has
+        ``status`` (also ``"pending"``), ``failure_reason``, ``replied``,
+        ``clicked``, ``sent_via_tag`` and ``tags``. Use
+        :meth:`add_project_recipient` to add one.
+        """
+        return self._request(
+            "GET",
+            f"/projects/{id}/recipients",
+            query={
+                "limit": limit,
+                "cursor": cursor,
+                "status": status,
+                "search": search,
+                "tag_id": tag_id,
+            },
+        )
+
+    def get_project_send_check(
+        self,
+        id: str,
+        *,
+        at: Optional[str] = None,
+        timezone: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /projects/{id}/send-check
+
+        Advisory check before a send: ``warnings`` (each ``code``, ``message``
+        and ``fix``) and ``send_time_hint`` (``{"message": ...}`` or None).
+        Warnings never block a send. ``at`` is an ISO 8601 time with offset
+        (default now); ``timezone`` is one of the schedule time zones
+        (``America/New_York``, ``America/Chicago``, ``America/Denver``,
+        ``America/Los_Angeles``, ``America/Anchorage``, ``Pacific/Honolulu``).
+        """
+        return self._request(
+            "GET",
+            f"/projects/{id}/send-check",
+            query={"at": at, "timezone": timezone},
+        )
+
     def test_project(
         self,
         id: str,
@@ -1118,7 +1173,9 @@ class PoliticalCommsClient:
         ``CONFLICT`` for a project that is not triggered. ``audience`` is
         required for a tag trigger's first start and refused (400) otherwise:
         ``"current_and_new"`` also texts everyone carrying the tag now,
-        ``"new_only"`` only contacts tagged from now on.
+        ``"new_only"`` only contacts tagged from now on. The result carries
+        ``warnings`` (each ``code``, ``message`` and ``fix``; empty when there is
+        nothing to say). Warnings never block the start.
         """
         body: Optional[JsonDict] = {"audience": audience} if audience is not None else None
         return self._request("POST", f"/projects/{id}/start", body=body, idempotency_key=idempotency_key)

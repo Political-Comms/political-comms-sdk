@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PoliticalCommsClient, PoliticalCommsError } from '../src/index';
-import type { CreateProjectRequest, ProjectFollowUps, SurveyQuestion, SurveyQuestionInput, UpdateProjectRequest } from '../src/index';
+import type { Campaign, EmailCampaignStats, ProjectStats, ScheduleProjectResult, StartProjectResult, CreateProjectRequest, ProjectFollowUps, SurveyQuestion, SurveyQuestionInput, UpdateProjectRequest } from '../src/index';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -390,6 +390,35 @@ describe('endpoint serialization', () => {
     expect(urls[0]).toBe('https://api.politicalcomms.com/v1/campaigns/camp%2F1/throughput');
     expect(urls[1]).toBe('https://api.politicalcomms.com/v1/projects/proj%2F1/throughput');
     expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].method).toBe('GET');
+  });
+
+  it('getProjectSendCheck encodes the id and sends only the given query', async () => {
+    const fetchMock = vi.fn(async () =>
+      okResponse({ warnings: [{ code: 'spam_styling', message: 'm', fix: 'f' }], send_time_hint: null }),
+    );
+    const client = makeClient(fetchMock as unknown as typeof fetch);
+    const res = await client.getProjectSendCheck('proj/1', {
+      at: '2026-12-15T14:00:00-05:00',
+      timezone: 'America/New_York',
+    });
+    await client.getProjectSendCheck('proj/1');
+    const urls = fetchMock.mock.calls.map((c) => new URL((c as unknown as [string])[0]));
+    expect(urls[0]!.pathname).toBe('/v1/projects/proj%2F1/send-check');
+    expect(urls[0]!.searchParams.get('at')).toBe('2026-12-15T14:00:00-05:00');
+    expect(urls[0]!.searchParams.get('timezone')).toBe('America/New_York');
+    expect(urls[1]!.search).toBe('');
+    expect(res.data.warnings[0]!.code).toBe('spam_styling');
+    expect(res.data.send_time_hint).toBeNull();
+  });
+
+  it('listProjectRecipients hits the recipients path with its filters and returns the page', async () => {
+    const fetchMock = vi.fn(async () => okResponse({ data: [], has_more: false, next_cursor: null }));
+    const client = makeClient(fetchMock as unknown as typeof fetch);
+    const res = await client.listProjectRecipients('proj/1', { limit: 10, status: 'failed', search: '202', tag_id: 'tag_1' });
+    const url = new URL((fetchMock.mock.calls[0] as unknown as [string])[0]);
+    expect(url.pathname).toBe('/v1/projects/proj%2F1/recipients');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ limit: '10', status: 'failed', search: '202', tag_id: 'tag_1' });
+    expect(res.data.has_more).toBe(false);
   });
 
   it('uses spec query names for listPhoneNumbers (snake_case)', async () => {
@@ -1838,5 +1867,29 @@ describe('survey projects', () => {
     const question: SurveyQuestion | undefined = data?.questions?.[0];
     expect(question?.response_options?.[1]?.next_sequence).toBeNull();
     expect(data?.questions).toEqual(read);
+  });
+});
+
+describe('2026-12-12 additive response types', () => {
+  it('types the new stats, schedule, email stats, and campaign fields', () => {
+    const stats: ProjectStats = {
+      benchmark: { delivery_rate: 96.5, opt_out_rate: 3.2, response: 'higher than', click: null },
+      reply_topics: { labeled: 1, reactions: [], issues: [], issue_replies: 0 },
+    };
+    const started: StartProjectResult = { project_id: 'p', status: 'active', type: 'triggered', warnings: [] };
+    const withTags: ProjectStats = { tags: { recorded: true, added_by_tags: 4, narrowed_out: null, tags: [] } };
+    const scheduled: ScheduleProjectResult = { warnings: [], send_time_hint: null };
+    const email: EmailCampaignStats = {
+      campaign_id: 'c',
+      status: 'sent',
+      tags: [{ tag_id: 't', name: 'Donors', role: 'recipients', in_audience: 40, sent: 38, delivered: 36, left_out: null }],
+    };
+    const campaign: Campaign = { optout_reply_prefix: null, optout_keywords: [], optin_keywords: ['JOIN'] };
+    expect(stats.benchmark?.response).toBe('higher than');
+    expect(scheduled.warnings).toEqual([]);
+    expect(started.warnings).toEqual([]);
+    expect(withTags.tags?.recorded).toBe(true);
+    expect(email.tags?.[0]?.left_out).toBeNull();
+    expect(campaign.optin_keywords).toEqual(['JOIN']);
   });
 });

@@ -48,6 +48,8 @@ Read only:
 | `get_project_stats` | Delivery and engagement stats for one project. |
 | `get_project_survey_results` | Topline survey results for a survey project: per-question option counts and percentages, completion and dropoff rates. Returns a 409 `NOT_A_SURVEY` error for other projects. |
 | `get_project_throughput` | Carrier-limit estimate for one project: recipients per carrier and how long AT&T takes (`will_pause` is always false). |
+| `list_project_recipients` | Who a project sent to, with status, failure reason, replied, clicked, and tags; filter by status, phone prefix, or tag; paginated. |
+| `get_project_send_check` | Advisory warnings and a send-time hint for one project, optionally for a planned `at` and `timezone`. Warnings never block a send. |
 | `get_campaign_throughput` | A campaign's T-Mobile daily cap, use today, and AT&T per-minute rates. |
 | `list_contact_lists` | Contact lists, each with its `channels` (`text`, `email`) and `email` side. `channel` is `text` (default), `email`, or `all`. |
 | `get_contact_list` | One contact list with import progress, analysis, and `downloads` URLs. A failed import side carries `error` (`{ code, message }`) saying why. |

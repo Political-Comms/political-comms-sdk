@@ -153,6 +153,16 @@ export interface Campaign {
   campaign_status?: string | null;
   /** Short internal note set in the dashboard; null when unset. */
   notes?: string | null;
+  /** Custom text added before or after the automatic STOP reply; null when stock. */
+  optout_reply_prefix?: string | null;
+  optout_reply_suffix?: string | null;
+  /** Custom text added before or after the automatic START reply; null when stock. */
+  optin_reply_prefix?: string | null;
+  optin_reply_suffix?: string | null;
+  /** Extra STOP keywords beyond the stock set; [] when stock. */
+  optout_keywords?: string[];
+  /** Extra START keywords beyond the stock set; [] when stock. */
+  optin_keywords?: string[];
   created_at?: string;
   [key: string]: unknown;
 }
@@ -1056,6 +1066,8 @@ export interface StartProjectResult {
   project_id: string;
   status: "active";
   type: "triggered";
+  /** Advisory send-check warnings; empty when there is nothing to say. Never blocks the start. */
+  warnings: SendCheckWarning[];
 }
 
 /** Result of POST /projects/{id}/end. Final. */
@@ -1668,7 +1680,119 @@ export interface ProjectStats {
    * project's total cost.
    */
   cost_breakdown?: ProjectCostBreakdownEntry[];
+  /**
+   * What is typical for similar sends across the platform (same project type,
+   * protocol and size band). Null unless the project is completed and enough
+   * organizations have similar sends.
+   */
+  benchmark?: ProjectBenchmark | null;
+  /** The report's "How people replied" counts. Null until a reply is labeled. */
+  reply_topics?: ProjectReplyTopics | null;
+  /** The tags the project sends to, requires, or suppresses. Null when it uses no tags. */
+  tags?: ProjectStatsTags | null;
   [key: string]: unknown;
+}
+
+/** `ProjectStats.tags`: audience-wide figures and one row per tag. */
+export interface ProjectStatsTags {
+  /** False when the audience was compiled before these figures were recorded; the two counts below are then null. */
+  recorded: boolean;
+  /** People reached only through a recipient tag. Null when unrecorded or no recipient tags. */
+  added_by_tags: number | null;
+  /** People the required and suppression tags removed. Null when unrecorded. */
+  narrowed_out: number | null;
+  tags: Array<{
+    id: string;
+    name: string | null;
+    role: 'recipients' | 'required' | 'suppression';
+    in_audience: number | null;
+    sent: number | null;
+    delivered: number | null;
+    failed: number | null;
+    left_out: number | null;
+  }>;
+}
+
+/** One row of GET /projects/{id}/recipients. */
+export interface ProjectRecipient {
+  conversation_id: string;
+  message_id: string;
+  phone_number: string;
+  name: string | null;
+  status: 'pending' | 'sent' | 'delivered' | 'failed';
+  failure_reason: string | null;
+  replied: boolean;
+  clicked: boolean;
+  sent_at: string | null;
+  /** True when the person was reached through a recipient tag. */
+  sent_via_tag: boolean;
+  tags: Array<{ id: string; name: string | null; used_as: 'recipients' | 'required' | null }>;
+}
+
+/** Query for GET /projects/{id}/recipients. Unknown keys (including `offset`) are a 400. */
+export interface ListProjectRecipientsQuery {
+  /** Rows per page, 1-200. Defaults to 50. */
+  limit?: number;
+  /** Cursor from the previous page's `next_cursor`. */
+  cursor?: string;
+  status?: 'delivered' | 'sent' | 'failed';
+  /** A phone prefix of 3 or more digits. */
+  search?: string;
+  tag_id?: string;
+}
+
+/** How this project compares with typical, in `ProjectStats.benchmark`. */
+export type ProjectBenchmarkComparison = 'higher than' | 'about the same as' | 'lower than';
+
+/**
+ * Typical figures for similar sends. `delivery_rate` and `opt_out_rate` are
+ * percentages (the typical figure); `response` and `click` compare this
+ * project with typical, never a number.
+ */
+export interface ProjectBenchmark {
+  delivery_rate: number;
+  opt_out_rate: number;
+  response: ProjectBenchmarkComparison | null;
+  click: ProjectBenchmarkComparison | null;
+}
+
+/** Labeled replies in `ProjectStats.reply_topics`. */
+export interface ProjectReplyTopics {
+  labeled: number;
+  reactions: Array<{
+    key: string;
+    label: string;
+    leaning: 'support' | 'undecided' | 'oppose' | 'unclear';
+    total: number;
+  }>;
+  issues: Array<{ key: string; label: string; total: number }>;
+  issue_replies: number;
+}
+
+/** One advisory warning from GET /projects/{id}/send-check. Warnings never block a send. */
+export interface SendCheckWarning {
+  code:
+    | 'public_shortener'
+    | 'brand_name_missing'
+    | 'restricted_terms'
+    | 'spam_styling'
+    | 'list_not_analyzed';
+  message: string;
+  fix: string;
+}
+
+/** Shared by the send-check response and the schedule result. */
+export interface SendCheck {
+  warnings: SendCheckWarning[];
+  /** A timing suggestion, or null when there is nothing to say. */
+  send_time_hint: { message: string } | null;
+}
+
+/** Query for GET /projects/{id}/send-check. Both optional; unknown keys are refused. */
+export interface GetProjectSendCheckQuery {
+  /** ISO 8601 time with offset. Defaults to now. */
+  at?: string;
+  timezone?: ScheduleTimezone;
 }
 
 /** One product's share of a project's cost in `ProjectStats.cost_breakdown`. */
@@ -1930,6 +2054,10 @@ export interface ScheduleProjectResult {
   skipped_recipients?: Record<string, number>;
   /** Projects with follow-ups only: people who left them, by reason. */
   exited_recipients?: { replied?: number; clicked?: number; opted_out?: number; [key: string]: number | undefined };
+  /** Advisory send-check warnings for the scheduled time; empty when there is nothing to say. Never blocks the schedule. */
+  warnings?: SendCheckWarning[];
+  /** Timing suggestion for the scheduled time, or null. */
+  send_time_hint?: { message: string } | null;
   [key: string]: unknown;
 }
 
@@ -2680,7 +2808,20 @@ export interface EmailCampaignStats {
   }>;
   /** Always true: test and seed sends are excluded from every figure. */
   excludes_test_and_seed?: boolean;
+  /** Per-tag audience figures. Null when the campaign targets no tags. */
+  tags?: EmailCampaignTagStats[] | null;
   [key: string]: unknown;
+}
+
+/** One tag's row in `EmailCampaignStats.tags`. Figures are null where they do not apply to the role or were never recorded. */
+export interface EmailCampaignTagStats {
+  tag_id: string;
+  name: string;
+  role: 'recipients' | 'required' | 'suppression';
+  in_audience: number | null;
+  sent: number | null;
+  delivered: number | null;
+  left_out: number | null;
 }
 
 export interface DeletedResult {

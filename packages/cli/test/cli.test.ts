@@ -47,12 +47,25 @@ function makeClient(overrides: Partial<Record<keyof CliClient, unknown>> = {}): 
       }),
     ),
     getProjectThroughput: vi.fn(() => ok({ project_id: 'proj_1', carrier_metered: false })),
+    listProjectRecipients: vi.fn(() =>
+      ok({
+        data: [{ phone_number: '+12025550101', name: 'Ada Lovelace', status: 'failed', failure_reason: 'Not routable' }],
+        has_more: true,
+        next_cursor: 'cur_2',
+      }),
+    ),
+    getProjectSendCheck: vi.fn(() =>
+      ok({
+        warnings: [{ code: 'spam_styling', message: 'Too many capitals.', fix: 'Use sentence case.' }],
+        send_time_hint: { message: 'Tuesday afternoon works best.' },
+      }),
+    ),
     createProject: vi.fn(() => ok({ project_id: 'proj_9', status: 'draft' })),
     testProject: vi.fn(() => ok({ project_id: 'proj_1', tests_sent: 1 })),
     scheduleProject: vi.fn(() => ok({ id: 'proj_1', status: 'scheduled', scheduled_at: '2026-11-03T09:00:00' })),
     unscheduleProject: vi.fn(() => ok({ id: 'proj_1', status: 'draft' })),
     pauseProject: vi.fn(() => ok({ project_id: 'proj_1', status: 'paused', pause_reason: 'manual' })),
-    startProject: vi.fn(() => ok({ project_id: 'proj_1', status: 'active', type: 'triggered' })),
+    startProject: vi.fn(() => ok({ project_id: 'proj_1', status: 'active', type: 'triggered', warnings: [{ code: 'list_not_analyzed', message: 'List not analyzed.', fix: 'Analyze it.' }] })),
     endProject: vi.fn(() => ok({ project_id: 'proj_1', status: 'completed', type: 'triggered' })),
     copyProject: vi.fn(() => ok({ project_id: 'proj_2', name: 'GOTV_v2', status: 'draft' })),
     listContactLists: vi.fn(() =>
@@ -399,11 +412,47 @@ describe('commands', () => {
     expect(out.join('\n')).toContain('carrier_metered');
   });
 
+  it('projects send-check passes --send-at and --timezone and prints warnings and the hint', async () => {
+    const client = makeClient();
+    const { io, out } = makeIO();
+    const code = await main(
+      ['projects', 'send-check', 'proj_1', '--send-at', '2026-12-15T14:00:00-05:00', '--timezone', 'America/New_York'],
+      deps(client, io),
+    );
+    expect(code).toBe(0);
+    expect(client.getProjectSendCheck).toHaveBeenCalledWith('proj_1', {
+      at: '2026-12-15T14:00:00-05:00',
+      timezone: 'America/New_York',
+    });
+    expect(out.join('\n')).toContain('spam_styling: Too many capitals. Fix: Use sentence case.');
+    expect(out.join('\n')).toContain('Timing: Tuesday afternoon works best.');
+  });
+
+  it('projects recipients passes its filters and prints rows and the next cursor', async () => {
+    const client = makeClient();
+    const { io, out } = makeIO();
+    const code = await main(
+      ['projects', 'recipients', 'proj_1', '--status', 'failed', '--limit', '5', '--tag-id', 'tag_1'],
+      deps(client, io),
+    );
+    expect(code).toBe(0);
+    expect(client.listProjectRecipients).toHaveBeenCalledWith('proj_1', {
+      limit: 5,
+      cursor: undefined,
+      status: 'failed',
+      search: undefined,
+      tag_id: 'tag_1',
+    });
+    expect(out.join('\n')).toContain('Ada Lovelace');
+    expect(out.join('\n')).toContain('More: --cursor cur_2');
+  });
+
   it('projects start and end call the triggered-project lifecycle', async () => {
     const client = makeClient();
     const { io, out } = makeIO();
     expect(await main(['projects', 'start', 'proj_1'], deps(client, io))).toBe(0);
     expect(client.startProject).toHaveBeenCalledWith('proj_1', undefined);
+    expect(out.join('\n')).toContain('list_not_analyzed: List not analyzed. Fix: Analyze it.');
     expect(await main(['projects', 'end', 'proj_1'], deps(client, io))).toBe(0);
     expect(client.endProject).toHaveBeenCalledWith('proj_1');
     expect(out.join('\n')).toContain('Started project proj_1 (status: active)');

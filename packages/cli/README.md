@@ -28,6 +28,8 @@ projects list                    List projects
 projects get <id>                Show one project
 projects stats <id>              Show delivery and engagement stats
 projects survey-results <id>     Show survey results (survey projects only)
+projects recipients <id>         List who a project sent to (--status, --search, --tag-id)
+projects send-check <id>         Advisory warnings and send-time hint (--send-at, --timezone)
 projects create                  Create a project (--contact-list-id and/or
                                  --tag-id; --require-tag-id,
                                  --suppression-tag-id; follow-ups with

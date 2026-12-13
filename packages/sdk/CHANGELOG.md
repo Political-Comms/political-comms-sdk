@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.27.0] - 2026-12-12
+
+### Added
+- `getProjectSendCheck(id, { at, timezone })` for GET /projects/{id}/send-check: advisory `warnings` (`code`, `message`, `fix`) and a `send_time_hint`. Warnings never block a send. Types `SendCheck`, `SendCheckWarning`, and `GetProjectSendCheckQuery`.
+- `ProjectStats.benchmark` (typical delivery and opt-out rates for similar sends, and whether this project's response and clicks were higher than, about the same as, or lower than typical; null until the project is completed and enough organizations have similar sends) and `ProjectStats.reply_topics` (labeled reply counts; null until a reply is labeled).
+- `ScheduleProjectResult.warnings` and `send_time_hint`, computed for the scheduled time.
+- `EmailCampaignStats.tags`: per-tag `in_audience`, `sent`, `delivered`, and `left_out` figures, each null where it does not apply to the tag's role.
+- `listProjectRecipients(id, { limit, cursor, status, search, tag_id })` for GET /projects/{id}/recipients: keyset-paginated (`data.data`, `has_more`, `next_cursor`) rows of `ProjectRecipient`. `ProjectStats.tags` gives per-tag audience, sent, delivered, and failed counts (null when the project uses no tags).
+- `StartProjectResult.warnings`: advisory send-check warnings returned when a triggered project starts. They never block the start.
+- `Campaign.optout_reply_prefix`, `optout_reply_suffix`, `optin_reply_prefix`, `optin_reply_suffix`, `optout_keywords`, and `optin_keywords`: the custom STOP and START reply text and extra keywords set on a campaign (read-only).
+
 ## [0.26.0] - 2026-12-02
 
 ### Added

@@ -26,6 +26,8 @@ export type CliClient = Pick<
   | 'getProjectStats'
   | 'getProjectSurveyResults'
   | 'getProjectThroughput'
+  | 'getProjectSendCheck'
+  | 'listProjectRecipients'
   | 'createProject'
   | 'testProject'
   | 'scheduleProject'
@@ -91,6 +93,12 @@ Commands:
   projects get <id>                Show one project
   projects throughput <id>         Carrier-limit estimate: recipients per
                                    carrier and how long AT&T takes
+  projects recipients <id>         List who a project sent to (--status
+                                   delivered|sent|failed, --search <phone
+                                   prefix>, --tag-id, --limit, --cursor)
+  projects send-check <id>         Advisory warnings and a send-time hint
+                                   (--send-at, --timezone optional; warnings
+                                   never block a send)
   projects stats <id>              Show delivery and engagement stats
   projects survey-results <id>     Show survey results (survey projects only)
   projects create                  Create a project (see create flags)
@@ -757,7 +765,7 @@ async function projectsCommand(
   flags: Flags,
   io: CliIO,
 ): Promise<number> {
-  requireSub(sub, ['list', 'get', 'stats', 'survey-results', 'throughput', 'create', 'test', 'schedule', 'unschedule', 'pause', 'start', 'end', 'copy'], 'projects');
+  requireSub(sub, ['list', 'get', 'stats', 'survey-results', 'throughput', 'send-check', 'recipients', 'create', 'test', 'schedule', 'unschedule', 'pause', 'start', 'end', 'copy'], 'projects');
 
   switch (sub) {
     case 'list': {
@@ -807,6 +815,44 @@ async function projectsCommand(
       const result = await client.getProjectThroughput(id);
       if (flags.json) return printJson(io, result);
       io.out(kv(result.data));
+      return 0;
+    }
+
+    case 'recipients': {
+      const id = requireArg(arg, 'projects recipients <id>');
+      const limit = flags.limit === undefined ? undefined : Number(flags.limit);
+      if (limit !== undefined && !Number.isInteger(limit)) throw new UsageError('--limit must be an integer');
+      const result = await client.listProjectRecipients(id, {
+        limit,
+        cursor: flags.cursor,
+        status: flags.status as 'delivered' | 'sent' | 'failed' | undefined,
+        search: flags.search,
+        tag_id: flags['tag-id']?.[0],
+      });
+      if (flags.json) return printJson(io, result);
+      io.out(
+        table(result.data?.data ?? [], [
+          { key: 'phone_number', header: 'PHONE' },
+          { key: 'name', header: 'NAME' },
+          { key: 'status', header: 'STATUS' },
+          { key: 'failure_reason', header: 'FAILURE' },
+        ]),
+      );
+      if (result.data?.next_cursor) io.out(`More: --cursor ${result.data.next_cursor}`);
+      return 0;
+    }
+
+    case 'send-check': {
+      const id = requireArg(arg, 'projects send-check <id>');
+      const result = await client.getProjectSendCheck(id, {
+        at: flags['send-at'],
+        timezone: flags.timezone === undefined ? undefined : parseTimezone(flags.timezone),
+      });
+      if (flags.json) return printJson(io, result);
+      const { warnings, send_time_hint } = result.data;
+      if (warnings.length === 0) io.out('No warnings.');
+      for (const w of warnings) io.out(`${w.code}: ${w.message} Fix: ${w.fix}`);
+      if (send_time_hint) io.out(`Timing: ${send_time_hint.message}`);
       return 0;
     }
 
@@ -879,6 +925,7 @@ async function projectsCommand(
       const result = await client.startProject(id, audience ? { audience } : undefined);
       if (flags.json) return printJson(io, result);
       io.out(`Started project ${id} (status: ${str(result.data?.status)}).`);
+      for (const w of result.data?.warnings ?? []) io.out(`${w.code}: ${w.message} Fix: ${w.fix}`);
       return 0;
     }
 

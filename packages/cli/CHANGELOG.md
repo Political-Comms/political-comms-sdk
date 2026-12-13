@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.24.0] - 2026-12-12
+
+### Added
+- `projects send-check <id>` (optional `--send-at` and `--timezone`) prints the advisory warnings and send-time hint for a project. Warnings never block a send.
+- `projects recipients <id>` lists who a project sent to (`--status`, `--search`, `--tag-id`, `--limit`, `--cursor`) and prints the next cursor.
+- `projects start` prints any send-check warnings the API returns, one per line. They never block the start.
+
+### Changed
+- Requires `@political-comms/sdk` ^0.27.0.
+
 ## [0.23.0] - 2026-11-17
 
 ### Added

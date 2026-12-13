@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0] - 2026-12-12
+
+### Added
+- `get_project_send_check(id, at=None, timezone=None)` for GET /projects/{id}/send-check: advisory `warnings` (`code`, `message`, `fix`) and a `send_time_hint`. Warnings never block a send.
+- `list_project_recipients(id, limit=, cursor=, status=, search=, tag_id=)` for GET /projects/{id}/recipients (keyset-paginated; the page is `result["data"]["data"]`), and `tags` on `get_project_stats`.
+- Responses gain `benchmark` and `reply_topics` on `get_project_stats`, `warnings` and `send_time_hint` on `schedule_project`, `tags` on `get_email_campaign_stats`, and the STOP and START reply fields (`optout_reply_prefix`, `optout_reply_suffix`, `optin_reply_prefix`, `optin_reply_suffix`, `optout_keywords`, `optin_keywords`) on `list_campaigns` items. `start_project` results carry `warnings` (never blocking). Python returns plain dicts, so no model change is needed.
+
 ## [0.24.0] - 2026-12-02
 
 ### Added

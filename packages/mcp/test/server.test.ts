@@ -16,6 +16,8 @@ const EXPECTED_TOOLS = [
   'get_project_stats',
   'get_project_survey_results',
   'get_project_throughput',
+  'get_project_send_check',
+  'list_project_recipients',
   'get_campaign_throughput',
   'list_contact_lists',
   'get_contact_list',
@@ -105,6 +107,8 @@ describe('political-comms MCP server (stdio)', () => {
         'get_project_stats',
         'get_project_survey_results',
         'get_project_throughput',
+        'get_project_send_check',
+        'list_project_recipients',
         'get_campaign_throughput',
         'list_contact_lists',
         'get_contact_list',
@@ -439,6 +443,32 @@ describe('political-comms MCP server tag requests', () => {
     expect(requests).toHaveLength(0);
   });
 
+  it('list_project_recipients is a read that sends its filters as query', async () => {
+    reply.data = { data: [], has_more: false, next_cursor: null };
+    const { request } = await call('list_project_recipients', { id: 'proj_1', status: 'failed', limit: 5 });
+    expect(request.method).toBe('GET');
+    const url = new URL(request.path, 'http://x');
+    expect(url.pathname).toBe('/v1/projects/proj_1/recipients');
+    expect(url.searchParams.get('status')).toBe('failed');
+    expect(url.searchParams.get('limit')).toBe('5');
+  });
+
+  it('get_project_send_check is a read that sends at and timezone as query', async () => {
+    reply.data = { warnings: [], send_time_hint: null };
+    const { request } = await call('get_project_send_check', {
+      id: 'proj_1',
+      at: '2026-12-15T14:00:00-05:00',
+      timezone: 'America/New_York',
+    });
+    expect(request.method).toBe('GET');
+    const url = new URL(request.path, 'http://x');
+    expect(url.pathname).toBe('/v1/projects/proj_1/send-check');
+    expect(url.searchParams.get('timezone')).toBe('America/New_York');
+    const tools = await client.listTools();
+    const tool = tools.tools.find((t) => t.name === 'get_project_send_check')!;
+    expect(tool.description).toContain('never block a send');
+  });
+
   it('create_project sends the tag fields and leaves out an omitted contact_list_ids', async () => {
     reply.data = { project_id: 'proj_1', status: 'draft' };
     const { request } = await call('create_project', {
@@ -509,6 +539,8 @@ describe('political-comms MCP server tag requests', () => {
     expect(withAudience.request).toEqual({ method: 'POST', path: '/v1/projects/proj_1/start', body: { audience: 'current_and_new' } });
     const bare = await call('start_project', { confirm: true, id: 'proj_1' });
     expect(bare.request.body).toBeUndefined();
+    const tool = (await client.listTools()).tools.find((t) => t.name === 'start_project')!;
+    expect(tool.description).toContain('never block the start');
   });
 
   it('schedule_email_campaign sends the audience', async () => {

@@ -52,6 +52,10 @@ import type {
   ProjectStats,
   ProjectSurveyResults,
   ProjectThroughput,
+  GetProjectSendCheckQuery,
+  ListProjectRecipientsQuery,
+  ProjectRecipient,
+  SendCheck,
   RateLimitState,
   ReplyToConversationRequest,
   ReplyToConversationResult,
@@ -638,6 +642,21 @@ export class PoliticalCommsClient {
     );
   }
 
+  /** GET /projects/{id}/send-check. Advisory warnings (never block a send) and a send-time hint; `at` and `timezone` are optional. */
+  getProjectSendCheck(
+    id: string,
+    query: GetProjectSendCheckQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<SendCheck>> {
+    return this.request(
+      'GET',
+      `/projects/${encodeURIComponent(id)}/send-check`,
+      { at: query.at, timezone: query.timezone },
+      undefined,
+      options,
+    );
+  }
+
   /** GET /projects/{id}/throughput. Estimated recipients per carrier and how long AT&T takes (`will_pause` is always false). */
   getProjectThroughput(
     id: string,
@@ -759,6 +778,27 @@ export class PoliticalCommsClient {
     options?: RequestOptions,
   ): Promise<ApiResponse<AddRecipientResponse>> {
     return this.request('POST', `/projects/${encodeURIComponent(id)}/recipients`, undefined, body, options);
+  }
+
+  /** GET /projects/{id}/recipients. Keyset-paginated: the page is `data.data`, with `has_more` and `next_cursor`. */
+  listProjectRecipients(
+    id: string,
+    query: ListProjectRecipientsQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<ProjectRecipient>>> {
+    return this.request(
+      'GET',
+      `/projects/${encodeURIComponent(id)}/recipients`,
+      {
+        limit: query.limit,
+        cursor: query.cursor,
+        status: query.status,
+        search: query.search,
+        tag_id: query.tag_id,
+      },
+      undefined,
+      options,
+    );
   }
 
   /**

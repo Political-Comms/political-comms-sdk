@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.25.0] - 2026-12-12
+
+### Added
+- `get_project_send_check` (read-only; `id`, optional `at` and `timezone`): advisory warnings and a send-time hint. Its description tells the agent warnings never block a send.
+- `list_project_recipients` (read-only; `id`, `limit`, `cursor`, `status`, `search`, `tag_id`): who a project sent to, one page at a time.
+- The `start_project` description covers the advisory `warnings` in its result: they never block the start, so surface them to the user.
+- The `get_project_stats` description covers `benchmark` and `reply_topics`.
+- Requires `@political-comms/sdk` ^0.27.0.
+
 ## [0.24.0] - 2026-11-18
 
 ### Added

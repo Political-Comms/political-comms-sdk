@@ -361,6 +361,49 @@ const TOOLS: Tool[] = [
     annotations: { title: 'Get Project Throughput', readOnlyHint: true },
   },
   {
+    name: 'list_project_recipients',
+    description:
+      'List the people a project sent to, newest first, one page at a time: phone number, name, `status` ' +
+      '(pending, sent, delivered, failed), `failure_reason`, whether they replied or clicked, and the tags ' +
+      'they were reached through. Filter by `status` (delivered, sent, failed), `search` (a phone prefix of ' +
+      '3 or more digits), or `tag_id`. Page until `next_cursor` is null. To add a recipient use ' +
+      'add_project_recipient.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: idParam,
+        limit: emailLimit,
+        cursor: emailCursor,
+        status: { type: 'string', enum: ['delivered', 'sent', 'failed'] },
+        search: { type: 'string', description: 'A phone prefix of 3 or more digits.' },
+        tag_id: { type: 'string', description: 'Only recipients reached through or filtered by this tag.' },
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    annotations: { title: 'List Project Recipients', readOnlyHint: true },
+  },
+  {
+    name: 'get_project_send_check',
+    description:
+      'Check one project before it sends: advisory `warnings` (each with `code`, `message`, and `fix`: ' +
+      'public link shortener, brand name missing, restricted terms, spam styling, list not analyzed) and a ' +
+      '`send_time_hint` (or null) about when sends like this see fewer opt-outs. Warnings never block a ' +
+      'send; tell the user what they say and let them decide. `at` (ISO 8601 time with offset, default now) ' +
+      'and `timezone` (one of the schedule time zones) check a planned send time.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: idParam,
+        at: { type: 'string', description: 'ISO 8601 time with offset. Defaults to now.' },
+        timezone: scheduleTimezoneParam,
+      },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    annotations: { title: 'Get Project Send Check', readOnlyHint: true },
+  },
+  {
     name: 'get_campaign_throughput',
     description:
       'Get a 10DLC campaign brand carrier limits: the T-Mobile daily cap, how much is used today ' +
@@ -384,7 +427,12 @@ const TOOLS: Tool[] = [
       'test-send activity tracked separately from the production metrics, and `cost_breakdown`: ' +
       'messages, segments, and cost per product (outbound and inbound SMS and MMS), summing to ' +
       'the project total, with `replies` on an outbound entry for the part that is the automatic ' +
-      'STOP, START, and HELP replies (included in the entry, or null).',
+      'STOP, START, and HELP replies (included in the entry, or null). `benchmark` (null unless the ' +
+      'project is completed and enough organizations have similar sends) gives typical `delivery_rate` and ' +
+      '`opt_out_rate` percentages for similar sends and whether this project\'s `response` and `click` were ' +
+      '"higher than", "about the same as", or "lower than" typical. `reply_topics` (null until a reply is ' +
+      'labeled) counts how people replied: `reactions` and `issues`. `tags` (null when the project uses ' +
+      'no tags) gives per-tag audience, sent, delivered and failed counts.',
     inputSchema: {
       type: 'object',
       properties: { id: idParam },
@@ -790,7 +838,8 @@ const TOOLS: Tool[] = [
       'Test it first with test_project. This commits real sends. A 409 CONFLICT means the project ' +
       'is not triggered. Pause with pause_project. A tag trigger\'s first start needs audience; with ' +
       'current_and_new it also texts everyone carrying the tag now, so say how many (list_tags member_count) ' +
-      'before confirming.',
+      'before confirming. The result carries advisory `warnings` (`code`, `message`, `fix`); they never ' +
+      'block the start, so surface them to the user.',
     inputSchema: {
       type: 'object',
       properties: { confirm: confirmParam, id: idParam, audience: audienceParam },
@@ -1739,6 +1788,23 @@ async function callTool(client: PoliticalCommsClient, name: string, args: Args):
       return textResult(await client.getProject(s(args, 'id')));
     case 'get_project_throughput':
       return textResult(await client.getProjectThroughput(s(args, 'id')));
+    case 'list_project_recipients':
+      return textResult(
+        await client.listProjectRecipients(s(args, 'id'), {
+          limit: optNum(args, 'limit'),
+          cursor: opt(args, 'cursor'),
+          status: opt(args, 'status') as 'delivered' | 'sent' | 'failed' | undefined,
+          search: opt(args, 'search'),
+          tag_id: opt(args, 'tag_id'),
+        }),
+      );
+    case 'get_project_send_check':
+      return textResult(
+        await client.getProjectSendCheck(s(args, 'id'), {
+          at: opt(args, 'at'),
+          timezone: opt(args, 'timezone') as ScheduleTimezone | undefined,
+        }),
+      );
     case 'get_campaign_throughput':
       return textResult(await client.getCampaignThroughput(s(args, 'id')));
     case 'get_project_stats':
@@ -1981,7 +2047,7 @@ async function callTool(client: PoliticalCommsClient, name: string, args: Args):
 
 async function start(): Promise<void> {
   const server = new Server(
-    { name: 'political-comms', version: '0.24.0' },
+    { name: 'political-comms', version: '0.25.0' },
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 

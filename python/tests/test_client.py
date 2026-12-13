@@ -499,6 +499,44 @@ class TestThroughput:
         assert campaign["data"]["carrier_metered"] is False
 
 
+class TestProjectSendCheck:
+    def test_send_check_path_and_query(self):
+        seen = []
+
+        def handler(request):
+            seen.append((request.method, request.url.path, dict(request.url.params)))
+            return ok_response({"warnings": [], "send_time_hint": None})
+
+        with make_client(handler) as client:
+            result = client.get_project_send_check(
+                "proj_1", at="2026-12-15T14:00:00-05:00", timezone="America/New_York"
+            )
+            client.get_project_send_check("proj_1")
+        assert seen[0] == (
+            "GET",
+            "/v1/projects/proj_1/send-check",
+            {"at": "2026-12-15T14:00:00-05:00", "timezone": "America/New_York"},
+        )
+        assert seen[1][2] == {}
+        assert result["data"]["send_time_hint"] is None
+
+
+class TestProjectRecipientsList:
+    def test_list_project_recipients_path_and_query(self):
+        seen = []
+
+        def handler(request):
+            seen.append((request.method, request.url.path, dict(request.url.params)))
+            return ok_response({"data": [], "has_more": False, "next_cursor": None})
+
+        with make_client(handler) as client:
+            result = client.list_project_recipients("proj_1", limit=10, status="failed", tag_id="tag_1")
+        assert seen == [
+            ("GET", "/v1/projects/proj_1/recipients", {"limit": "10", "status": "failed", "tag_id": "tag_1"})
+        ]
+        assert result["data"]["has_more"] is False
+
+
 class TestProjectSurveyResults:
     def test_get_project_survey_results_gets_path_and_returns_data(self):
         seen = {}
@@ -1015,10 +1053,11 @@ class TestTriggered:
                 client.update_project("proj_1", follow_ups={"steps": []}, clear_follow_ups=True)
 
     def test_start_project_sends_the_audience(self):
-        seen, handler = self._capture({"project_id": "proj_1", "status": "active"})
+        seen, handler = self._capture({"project_id": "proj_1", "status": "active", "warnings": []})
         with make_client(handler) as client:
-            client.start_project("proj_1", audience="new_only")
+            result = client.start_project("proj_1", audience="new_only")
         assert json.loads(seen["content"]) == {"audience": "new_only"}
+        assert result["data"]["warnings"] == []
 
     def test_add_project_recipient_returns_already_entered(self):
         seen, handler = self._capture({"status": "already_entered", "reason": "already_entered"})
