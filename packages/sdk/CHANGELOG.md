@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.27.1] - 2026-12-14
+
+### Added
+- `MediaFile.failure_reason` and `MediaFileDetail.failure_reason`: why a media import failed, in plain language; null unless `status` is `failed`.
+
 ## [0.27.0] - 2026-12-12
 
 ### Added

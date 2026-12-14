@@ -847,6 +847,8 @@ export interface MediaFile {
   /** Inferred from the file extension; null when unknown. */
   content_type?: string | null;
   status?: MediaStatus;
+  /** Why the file failed, in plain language. Null unless `status` is `failed`. */
+  failure_reason?: string | null;
   uploaded_via_api?: boolean;
   [key: string]: unknown;
 }
@@ -863,6 +865,8 @@ export interface MediaFileDetail {
   brand_id?: string | null;
   name?: string;
   status?: MediaStatus;
+  /** Why the file failed, in plain language. Null unless `status` is `failed`. */
+  failure_reason?: string | null;
   /** Inferred from the file extension; null when unknown. */
   content_type?: string | null;
   /** 0 until the file has been fetched and measured. */
