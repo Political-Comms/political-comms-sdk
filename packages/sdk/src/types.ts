@@ -380,7 +380,7 @@ export type ContactListAnalysisStatus =
 
 export interface ContactListImportSection {
   status?: ContactListImportStatus;
-  /** Import progress percentage (0-100). Always 100 once status is ready. */
+  /** Import progress percentage (0-100). Rises while the list is importing, capped at 99 until the import finishes; always 100 once status is ready. */
   progress?: number;
   total_rows?: number | null;
   total_contacts?: number | null;
