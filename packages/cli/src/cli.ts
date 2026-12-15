@@ -1503,18 +1503,19 @@ export function kv(obj: unknown): string {
   return entries.map(([key, value]) => `${key.padEnd(width)}  ${str(value)}`).join('\n');
 }
 
-export function table(
-  rows: Array<Record<string, unknown>>,
+export function table<Row extends object>(
+  rows: Row[],
   columns: Array<{ key: string; header: string }>,
 ): string {
+  const cell = (row: Row, key: string) => str((row as Record<string, unknown>)[key]);
   if (rows.length === 0) return '(no results)';
   const widths = columns.map((col) =>
-    Math.max(col.header.length, ...rows.map((row) => str(row[col.key]).length)),
+    Math.max(col.header.length, ...rows.map((row) => cell(row, col.key).length)),
   );
   const line = (cells: string[]) =>
     cells.map((cell, i) => cell.padEnd(widths[i] ?? 0)).join('  ').trimEnd();
   const out = [line(columns.map((c) => c.header))];
-  for (const row of rows) out.push(line(columns.map((c) => str(row[c.key]))));
+  for (const row of rows) out.push(line(columns.map((c) => cell(row, c.key))));
   return out.join('\n');
 }
 
