@@ -217,6 +217,13 @@ money or need a human watching a send. Pausing and resuming a live send are tool
 `EMAIL_CAMPAIGN_TEST_REQUIRED` needs a test send from the dashboard first. There is no inbound email or inbox
 surface.
 
+### Docs tools
+
+`search_docs` (`query`) and `get_doc` (`slug`) read the public documentation and need no API
+key. `search_docs` returns up to 5 pages with a slug and a snippet from `llms-full.txt`;
+`get_doc` returns one page as markdown from `https://docs.politicalcomms.com/<slug>.md`. Both
+always read `https://docs.politicalcomms.com`, whatever `POLITICAL_COMMS_BASE_URL` is set to.
+
 ## Errors
 
 API errors are returned as tool errors with the machine readable code and a recovery hint. Rate limited requests (600 requests/minute per key) mention the `X-RateLimit-Reset` wait; authentication failures explain that a human must create a key in the dashboard.

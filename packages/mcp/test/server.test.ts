@@ -2,9 +2,10 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { createDocsClient, parseLlmsFull } from '../src/docs.js';
 
 const DIST_ENTRY = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'index.js');
 
@@ -65,6 +66,9 @@ const EXPECTED_TOOLS = [
   'create_email_campaign_hook',
   'list_email_templates',
   'get_email_template',
+  // Public docs; no API key needed.
+  'search_docs',
+  'get_doc',
 ];
 
 describe('political-comms MCP server (stdio)', () => {
@@ -133,6 +137,8 @@ describe('political-comms MCP server (stdio)', () => {
         'get_email_campaign_stats',
         'list_email_templates',
         'get_email_template',
+        'search_docs',
+        'get_doc',
                   ].sort(),
     );
   });
@@ -709,5 +715,56 @@ describe('political-comms MCP server tag requests', () => {
     expect(props.require_tag_ids?.description).toContain('ALL');
     expect(tool.description).toContain('only sent to through a list row the sender can use');
     expect(props.tag_ids?.description).not.toContain('survey');
+  });
+});
+
+describe('political-comms MCP server docs tools', () => {
+  // The real llms-full.txt shape (apps/web/scripts/docs/lib/llms.js): a Source line,
+  // then the page, pages joined by `---`, and code samples that start lines with `# `.
+  const LLMS_FULL =
+    'Source: https://docs.politicalcomms.com/help/sending-speed\n\n# Sending speed\n\n' +
+    '> How fast you can send.\n\nPacing is normal on 10DLC.\n\n```bash\n# pacing check\ncurl /v1/projects\n```' +
+    '\n\n---\n\n' +
+    'Source: https://docs.politicalcomms.com/api-reference/authentication\n\n# Authentication\n\n' +
+    'Send the X-API-Key header.\n';
+  const requested: string[] = [];
+
+  beforeEach(() => {
+    requested.length = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      requested.push(url);
+      if (url.endsWith('/llms-full.txt')) return new Response(LLMS_FULL);
+      if (url.endsWith('/help/sending-speed.md')) return new Response('# Sending speed\n\nPacing is normal on 10DLC.\n');
+      return new Response('', { status: 404 });
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('splits llms-full.txt on Source lines, not on headings inside code samples', () => {
+    const sections = parseLlmsFull(LLMS_FULL);
+    expect(sections.map(({ title, slug }) => ({ title, slug }))).toEqual([
+      { title: 'Sending speed', slug: 'help/sending-speed' },
+      { title: 'Authentication', slug: 'api-reference/authentication' },
+    ]);
+    expect(sections[0]?.text).toContain('# pacing check');
+    expect(sections[0]?.text).not.toContain('---');
+  });
+
+  it('search_docs ranks pages from the platform docs host', async () => {
+    const { results } = await createDocsClient().search('pacing 10DLC');
+    expect(results[0]).toMatchObject({ title: 'Sending speed', slug: 'help/sending-speed' });
+    expect(results).toHaveLength(1);
+    expect(requested).toEqual(['https://docs.politicalcomms.com/llms-full.txt']);
+  });
+
+  it('get_doc reads the page markdown from the platform docs host and refuses a path that is not a slug', async () => {
+    const docs = createDocsClient();
+    expect(await docs.get('/help/sending-speed.md')).toContain('Pacing is normal');
+    expect(requested).toEqual(['https://docs.politicalcomms.com/help/sending-speed.md']);
+    await expect(docs.get('../admin')).rejects.toThrow('Not a docs slug');
+    await expect(docs.get('nope')).rejects.toThrow('HTTP 404');
   });
 });

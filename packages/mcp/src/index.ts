@@ -27,6 +27,7 @@ import {
   type TriggerAudience,
   type ScheduleTimezone,
 } from '@political-comms/sdk';
+import { DOCS_TOOLS, DOCS_TOOL_NAMES, createDocsClient } from './docs.js';
 
 const SERVER_INSTRUCTIONS =
   'Political Comms is a direct-to-carrier political texting platform for US campaigns, PACs, ' +
@@ -41,7 +42,8 @@ const SERVER_INSTRUCTIONS =
   'confirm: true. Rate limit per key: 600 requests/minute, bursts up to 600, refilling 10 per second. ' +
   'The email write tools need the email entitlement on the organization and return ' +
   '403 ENTITLEMENT_REQUIRED without it; email reads are open. ' +
-  'There is no inbound email or inbox surface.';
+  'There is no inbound email or inbox surface. ' +
+  'search_docs and get_doc read the public documentation and need no API key.';
 
 // JSON Schema fragments reused across tools.
 /** Cap on CSV text returned to the model in one tool result. */
@@ -2150,18 +2152,31 @@ async function callTool(client: PoliticalCommsClient, name: string, args: Args):
 
 async function start(): Promise<void> {
   const server = new Server(
-    { name: 'political-comms', version: '0.26.0' },
+    { name: 'political-comms', version: '0.27.0' },
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 
   // The SDK client is created lazily so tools/list works without an API key.
   let client: PoliticalCommsClient | null = null;
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+  const docs = createDocsClient();
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...TOOLS, ...DOCS_TOOLS] }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: rawArgs } = request.params;
     const args: Args = (rawArgs as Args) ?? {};
+
+    // Public pages: answered before the API client exists, so they work without a key.
+    if (DOCS_TOOL_NAMES.has(name)) {
+      try {
+        return name === 'search_docs'
+          ? textResult(await docs.search(s(args, 'query')))
+          : { content: [{ type: 'text', text: await docs.get(s(args, 'slug')) }] };
+      } catch (cause) {
+        return errorResult(cause instanceof Error ? cause.message : String(cause));
+      }
+    }
 
     if (CONFIRM_REQUIRED.has(name) && args.confirm !== true) {
       return errorResult(

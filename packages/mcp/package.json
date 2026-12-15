@@ -1,6 +1,6 @@
 {
   "name": "@political-comms/mcp",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "mcpName": "com.politicalcomms/api",
   "description": "MCP server for the Political Comms REST API. Compliant political SMS, MMS, and RCS from Claude and other MCP clients.",
   "license": "MIT",

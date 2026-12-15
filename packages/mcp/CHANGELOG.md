@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0] - 2026-12-15
+
+### Added
+- `search_docs` (read-only; `query`): searches the public documentation (help center, compliance guides, API reference) and returns up to 5 pages with their slug and a snippet. Needs no API key.
+- `get_doc` (read-only; `slug`): returns one documentation page as markdown. Needs no API key.
+- Both read `https://docs.politicalcomms.com` (its `llms-full.txt` and per-page `.md` files), whatever `POLITICAL_COMMS_BASE_URL` is set to.
+
 ## [0.26.0] - 2026-12-15
 
 ### Added
