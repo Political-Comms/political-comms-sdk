@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0] - 2026-12-15
+
+### Added
+- `create_contact_card` (`phones`, one of `first_name`, `last_name` or `organization`, optional `title`, `email`, `url`, `photo_media_id`): builds a contact card and saves it to the media library. The result's `media_id` goes in `media_ids` when sending. Nothing is charged for creating one.
+- `create_calendar_invite` (`title`, `starts_at`, `ends_at`, optional `location`, `url`, `description`): builds a calendar invite the same way. Some phones show it as a file or a link.
+- Requires `@political-comms/sdk` ^0.28.0.
+
 ## [0.25.0] - 2026-12-12
 
 ### Added

@@ -516,7 +516,10 @@ class PoliticalCommsClient:
         organization_id: Optional[str] = None,
         brand_id: Optional[str] = None,
     ) -> JsonDict:
-        """GET /media"""
+        """GET /media
+
+        Each item carries ``file_type``: image, video, contact_card, document or calendar.
+        """
         return self._request(
             "GET",
             "/media",
@@ -535,6 +538,11 @@ class PoliticalCommsClient:
     ) -> JsonDict:
         """POST /media
 
+        source_url is an https URL to an image, a video, or a contact card (.vcf),
+        PDF (.pdf) or calendar invite (.ics). For those three the URL extension
+        decides the kind, and the file must be 600 KB or smaller. They are "mms"
+        only.
+
         usage is "mms" (the default) or "email_asset". MMS attachments are
         brand-scoped; email assets are organization-scoped, so brand_id must be
         omitted for them. Sending both is refused with a 400 VALIDATION_ERROR
@@ -550,6 +558,80 @@ class PoliticalCommsClient:
             }
         )
         return self._request("POST", "/media", body=body, idempotency_key=idempotency_key)
+
+    def create_contact_card(
+        self,
+        phones: Sequence[JsonDict],
+        *,
+        first_name: Optional[str] = None,
+        last_name: Optional[str] = None,
+        organization: Optional[str] = None,
+        title: Optional[str] = None,
+        email: Optional[str] = None,
+        url: Optional[str] = None,
+        photo_media_id: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /media/contact-cards
+
+        phones is one to three ``{"number": "+15551234567", "type": "cell" | "work" | "home"}``
+        items. At least one of first_name, last_name or organization is required.
+        The returned media file is ready at once; pass its ``media_id`` in ``media_ids``.
+        """
+        body = _compact(
+            {
+                "first_name": first_name,
+                "last_name": last_name,
+                "organization": organization,
+                "title": title,
+                "phones": phones,
+                "email": email,
+                "url": url,
+                "photo_media_id": photo_media_id,
+                "organization_id": organization_id,
+                "brand_id": brand_id,
+            }
+        )
+        return self._request(
+            "POST", "/media/contact-cards", body=body, idempotency_key=idempotency_key
+        )
+
+    def create_calendar_invite(
+        self,
+        title: str,
+        starts_at: str,
+        ends_at: str,
+        *,
+        location: Optional[str] = None,
+        url: Optional[str] = None,
+        description: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /media/calendar-invites
+
+        starts_at and ends_at are ISO 8601 with a UTC offset or Z; ends_at must be after
+        starts_at. The returned media file is ready at once; pass its ``media_id`` in
+        ``media_ids``.
+        """
+        body = _compact(
+            {
+                "title": title,
+                "starts_at": starts_at,
+                "ends_at": ends_at,
+                "location": location,
+                "url": url,
+                "description": description,
+                "organization_id": organization_id,
+                "brand_id": brand_id,
+            }
+        )
+        return self._request(
+            "POST", "/media/calendar-invites", body=body, idempotency_key=idempotency_key
+        )
 
     def get_media(self, id: str) -> JsonDict:
         """GET /media/{id}"""

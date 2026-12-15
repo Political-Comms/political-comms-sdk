@@ -9,6 +9,7 @@ import {
 import {
   PoliticalCommsClient,
   PoliticalCommsError,
+  type ContactCardPhone,
   type ContactListConsentSource,
   type ContactListImportPurpose,
   type ListContactListsQuery,
@@ -1387,6 +1388,80 @@ const TOOLS: Tool[] = [
     annotations: { title: 'List Tags', readOnlyHint: true },
   },
   {
+    name: 'create_contact_card',
+    description:
+      'Build a contact card (.vcf) from fields and save it to the media library. The file is ready ' +
+      'immediately: put the result\'s id (media_id) in media_ids when sending (create_project, ' +
+      'reply_to_conversation). Needs one to three phones and at least one of first_name, last_name or ' +
+      'organization. Nothing is charged for creating one. Contact cards work on nearly every phone.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        first_name: { type: 'string', maxLength: 60 },
+        last_name: { type: 'string', maxLength: 60 },
+        organization: { type: 'string', maxLength: 100 },
+        title: { type: 'string', maxLength: 100 },
+        phones: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 3,
+          items: {
+            type: 'object',
+            properties: {
+              number: { type: 'string', description: 'E.164, such as +15551234567.' },
+              type: { type: 'string', enum: ['cell', 'work', 'home'] },
+            },
+            required: ['number', 'type'],
+            additionalProperties: false,
+          },
+        },
+        email: { type: 'string' },
+        url: { type: 'string', description: 'HTTPS URL.' },
+        photo_media_id: { type: 'string', description: 'A ready image in the media library, used as a small square photo.' },
+        organization_id: { type: 'string', description: 'Organization. Defaults to the key owner.' },
+        brand_id: { type: 'string', description: 'Optional brand to scope the file to.' },
+      },
+      required: ['phones'],
+      additionalProperties: false,
+    },
+    annotations: {
+      title: 'Create Contact Card',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+    },
+  },
+  {
+    name: 'create_calendar_invite',
+    description:
+      'Build a calendar invite (.ics) for one event and save it to the media library. The file is ready ' +
+      'immediately: put the result\'s id (media_id) in media_ids when sending. starts_at and ends_at are ' +
+      'ISO 8601 with a UTC offset or Z (ends_at after starts_at); the event is an exact instant, shown in ' +
+      'each recipient\'s own time zone. Some phones show a calendar invite as a file or a link. Nothing is ' +
+      'charged for creating one.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 120 },
+        starts_at: { type: 'string', description: 'ISO 8601 date-time with a UTC offset or Z.' },
+        ends_at: { type: 'string', description: 'ISO 8601 date-time with a UTC offset or Z; after starts_at.' },
+        location: { type: 'string', maxLength: 200 },
+        url: { type: 'string', description: 'HTTPS URL.' },
+        description: { type: 'string', maxLength: 1000 },
+        organization_id: { type: 'string', description: 'Organization. Defaults to the key owner.' },
+        brand_id: { type: 'string', description: 'Optional brand to scope the file to.' },
+      },
+      required: ['title', 'starts_at', 'ends_at'],
+      additionalProperties: false,
+    },
+    annotations: {
+      title: 'Create Calendar Invite',
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+    },
+  },
+  {
     name: 'create_tag',
     description:
       'Create a contact tag: a manual tag by name, or an activity tag by activity_event (donated, ' +
@@ -2005,6 +2080,34 @@ async function callTool(client: PoliticalCommsClient, name: string, args: Args):
       return textResult(await client.getEmailTemplate(s(args, 'id')));
     case 'list_tags':
       return textResult(await client.listTags({ organization_id: opt(args, 'organization_id') }));
+    case 'create_contact_card':
+      return textResult(
+        await client.createContactCard({
+          first_name: opt(args, 'first_name'),
+          last_name: opt(args, 'last_name'),
+          organization: opt(args, 'organization'),
+          title: opt(args, 'title'),
+          phones: args.phones as ContactCardPhone[],
+          email: opt(args, 'email'),
+          url: opt(args, 'url'),
+          photo_media_id: opt(args, 'photo_media_id'),
+          organization_id: opt(args, 'organization_id'),
+          brand_id: opt(args, 'brand_id'),
+        }),
+      );
+    case 'create_calendar_invite':
+      return textResult(
+        await client.createCalendarInvite({
+          title: s(args, 'title'),
+          starts_at: s(args, 'starts_at'),
+          ends_at: s(args, 'ends_at'),
+          location: opt(args, 'location'),
+          url: opt(args, 'url'),
+          description: opt(args, 'description'),
+          organization_id: opt(args, 'organization_id'),
+          brand_id: opt(args, 'brand_id'),
+        }),
+      );
     case 'create_tag':
       return textResult(await client.createTag(createTagRequest(args)));
     case 'rename_tag':
@@ -2047,7 +2150,7 @@ async function callTool(client: PoliticalCommsClient, name: string, args: Args):
 
 async function start(): Promise<void> {
   const server = new Server(
-    { name: 'political-comms', version: '0.25.0' },
+    { name: 'political-comms', version: '0.26.0' },
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 

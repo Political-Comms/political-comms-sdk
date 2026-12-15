@@ -75,7 +75,7 @@ client.schedule_project(project_id, "2026-11-03T09:00:00", "America/New_York")
 
 A test, or any send, can also target a test phone number such as `+12025550101` (any number ending 555-0100 through 555-0199) to get a fixed delivered or failed outcome without texting a real phone. See [Test phone numbers](https://docs.politicalcomms.com/api-reference/testing).
 
-One method exists per API operation, in snake_case: `list_organizations`, `get_hierarchy`, `list_brands`, `list_campaigns`, `get_campaign_throughput`, `list_tracking_domains`, `list_phone_numbers`, `list_webhook_endpoints`, `get_webhook_endpoint`, `list_toll_free_verifications`, `get_toll_free_verification`, `list_contact_lists`, `get_contact_list`, `import_contact_list`, `analyze_contact_list`, `download_contact_list`, `delete_contact_list`, `list_tags`, `create_tag`, `rename_tag`, `delete_tag`, `add_tag_contacts`, `remove_tag_contacts`, `tag_contacts`, `untag_contacts`, `list_media`, `import_media`, `get_media`, `delete_media`, `list_projects`, `create_project`, `get_all_project_stats`, `get_project`, `update_project`, `get_project_stats`, `get_project_survey_results`, `get_project_throughput`, `get_project_send_check`, `list_project_recipients`, `test_project`, `schedule_project`, `unschedule_project`, `pause_project`, `start_project`, `end_project`, `add_project_recipient`, `create_project_hook`, `copy_project`, `list_conversations`, `get_conversation`, `list_conversation_messages`, `reply_to_conversation`, `get_message_stats`, `get_ledger_usage`, `get_ledger_usage_by_initiator`.
+One method exists per API operation, in snake_case: `list_organizations`, `get_hierarchy`, `list_brands`, `list_campaigns`, `get_campaign_throughput`, `list_tracking_domains`, `list_phone_numbers`, `list_webhook_endpoints`, `get_webhook_endpoint`, `list_toll_free_verifications`, `get_toll_free_verification`, `list_contact_lists`, `get_contact_list`, `import_contact_list`, `analyze_contact_list`, `download_contact_list`, `delete_contact_list`, `list_tags`, `create_tag`, `rename_tag`, `delete_tag`, `add_tag_contacts`, `remove_tag_contacts`, `tag_contacts`, `untag_contacts`, `list_media`, `import_media`, `create_contact_card`, `create_calendar_invite`, `get_media`, `delete_media`, `list_projects`, `create_project`, `get_all_project_stats`, `get_project`, `update_project`, `get_project_stats`, `get_project_survey_results`, `get_project_throughput`, `get_project_send_check`, `list_project_recipients`, `test_project`, `schedule_project`, `unschedule_project`, `pause_project`, `start_project`, `end_project`, `add_project_recipient`, `create_project_hook`, `copy_project`, `list_conversations`, `get_conversation`, `list_conversation_messages`, `reply_to_conversation`, `get_message_stats`, `get_ledger_usage`, `get_ledger_usage_by_initiator`.
 
 Every method returns the parsed JSON response, a dict of the form `{"success": True, "data": ...}`.
 
@@ -182,6 +182,25 @@ each tag's `live_triggers`; `add_tag_contacts`, `tag_contacts`, and `import_cont
 take `fire_triggers` (default true for `identifiers`, false for a `contact_list_id` or an
 import), and a 200 reports `triggers["entered"]`.
 
+## Contact cards and calendar invites
+
+Build a contact card (.vcf) or a calendar invite (.ics) from fields. The file is ready
+immediately; its `media_id` goes in `media_ids`. Nothing is charged for creating one.
+Contact cards are supported on nearly every phone; some phones show a calendar invite as a
+file or a link.
+
+```python
+card = client.create_contact_card(
+    [{"number": "+15551234567", "type": "work"}],
+    first_name="Dana",
+    organization="Rivera for State Senate",
+)
+client.reply_to_conversation(conversation_id, "Save our office number", media_ids=[card["data"]["media_id"]])
+```
+
+`create_calendar_invite(title, starts_at, ends_at)` takes ISO 8601 times with an offset or
+`Z`; the event is an exact instant, shown in each recipient's own time zone.
+
 ## Tracked links
 
 A text project can carry up to three tracked links per message. `link_tracking_links` is
@@ -257,7 +276,7 @@ client.reply_to_conversation(
     conversation_id, "Thanks for reaching out!", idempotency_key=f"reply-{message_id}"
 )
 
-# Reply with an image or video from the media library (one flat-rate MMS).
+# Reply with media (image, video, contact card, PDF or calendar invite) from the media library (one flat-rate MMS).
 client.reply_to_conversation(conversation_id, "Here is the flyer", media_ids=[media_id])
 
 # Recover inbound messages missed while a webhook endpoint was down.

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.26.0] - 2026-12-15
+
+### Added
+- `import_media` accepts a URL to a contact card (.vcf), PDF (.pdf) or calendar invite (.ics); the extension decides the kind, the file is stored as uploaded, 600 KB or smaller, and `usage` must be `mms`. Media items from `list_media` and `get_media` carry `file_type` (`image`, `video`, `contact_card`, `document`, `calendar`). Python returns plain dicts, so no model change is needed.
+- `create_contact_card(...)` and `create_calendar_invite(...)` (`POST /media/contact-cards`, `POST /media/calendar-invites`) build the file from fields and return a ready media file whose `media_id` goes in `media_ids`.
+
 ## [0.25.0] - 2026-12-12
 
 ### Added

@@ -995,6 +995,51 @@ class TestMediaUsage:
         assert "usage" not in seen["body"]
 
 
+class TestMediaBuilders:
+    def test_create_contact_card_posts_fields_and_idempotency_key(self):
+        seen = {}
+
+        def handler(request):
+            seen["path"] = request.url.path
+            seen["body"] = json.loads(request.content)
+            seen["idem"] = request.headers.get("Idempotency-Key")
+            return ok_response({"media_id": "media_3", "file_type": "contact_card"})
+
+        with make_client(handler) as client:
+            res = client.create_contact_card(
+                [{"number": "+15551234567", "type": "work"}],
+                first_name="Dana",
+                idempotency_key="card-key-0123456789",
+            )
+        assert seen["path"].endswith("/media/contact-cards")
+        assert seen["body"] == {
+            "first_name": "Dana",
+            "phones": [{"number": "+15551234567", "type": "work"}],
+        }
+        assert seen["idem"] == "card-key-0123456789"
+        assert res["data"]["file_type"] == "contact_card"
+
+    def test_create_calendar_invite_posts_instants(self):
+        seen = {}
+
+        def handler(request):
+            seen["path"] = request.url.path
+            seen["body"] = json.loads(request.content)
+            return ok_response({"media_id": "media_4", "file_type": "calendar"})
+
+        with make_client(handler) as client:
+            client.create_calendar_invite(
+                "Volunteer phone bank",
+                "2027-01-09T18:00:00-05:00",
+                "2027-01-09T20:30:00-05:00",
+                location="Field office",
+            )
+        assert seen["path"].endswith("/media/calendar-invites")
+        assert seen["body"]["title"] == "Volunteer phone bank"
+        assert seen["body"]["location"] == "Field office"
+        assert "url" not in seen["body"]
+
+
 class TestTriggered:
     def _capture(self, data=None):
         seen = {}

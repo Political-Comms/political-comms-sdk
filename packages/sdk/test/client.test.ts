@@ -1103,6 +1103,46 @@ describe('media usage', () => {
   });
 });
 
+describe('media builders', () => {
+  it('POSTs a contact card and returns the ready media file', async () => {
+    const fetchMock = vi.fn(async () =>
+      okResponse({ media_id: 'media_3', status: 'ready', file_type: 'contact_card' }),
+    );
+    const client = makeClient(fetchMock as unknown as typeof fetch);
+    const res = await client.createContactCard(
+      {
+        first_name: 'Dana',
+        organization: 'Rivera for State Senate',
+        phones: [{ number: '+15551234567', type: 'work' }],
+      },
+      { idempotencyKey: 'card-key-0123456789' },
+    );
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.politicalcomms.com/v1/media/contact-cards');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>)['Idempotency-Key']).toBe('card-key-0123456789');
+    expect(JSON.parse(init.body as string).phones[0].type).toBe('work');
+    expect(res.data.file_type).toBe('contact_card');
+  });
+
+  it('POSTs a calendar invite', async () => {
+    const fetchMock = vi.fn(async () =>
+      okResponse({ media_id: 'media_4', status: 'ready', file_type: 'calendar' }),
+    );
+    const client = makeClient(fetchMock as unknown as typeof fetch);
+    await client.createCalendarInvite({
+      title: 'Volunteer phone bank',
+      starts_at: '2027-01-09T18:00:00-05:00',
+      ends_at: '2027-01-09T20:30:00-05:00',
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.politicalcomms.com/v1/media/calendar-invites');
+    expect(JSON.parse(init.body as string).starts_at).toBe('2027-01-09T18:00:00-05:00');
+  });
+});
+
 describe('triggered projects and campaigns', () => {
   const base = 'https://api.politicalcomms.com/v1';
 

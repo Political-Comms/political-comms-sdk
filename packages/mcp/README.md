@@ -77,6 +77,8 @@ Write (each is annotated as non read-only; `create_project`, `test_project`, `sc
 | Tool | Description |
 |------|-------------|
 | `import_contact_list` | Import a CSV as a new list of phones, emails, or both, or as a do-not-contact list; an audience import can tag its contacts (`tag_ids`, `tag_names`, `tags_column`), and `fire_triggers` (default false) enters newly tagged contacts into those tags' live triggers. Requires `confirm: true`. |
+| `create_contact_card` | Build a contact card (.vcf) from `phones` and a name or `organization`, save it to the media library, and return the media file. Put its `media_id` in `media_ids` when sending. Not charged. |
+| `create_calendar_invite` | Build a calendar invite (.ics) from `title`, `starts_at` and `ends_at` (ISO 8601 with an offset or `Z`), save it to the media library, and return the media file. Put its `media_id` in `media_ids`. Not charged. |
 | `create_tag` | Create a manual tag by `name`, or an activity tag by `activity_event` and optional `within_days`. |
 | `rename_tag` | Rename a manual tag. |
 | `add_tag_contacts` | Put a manual tag, named by `name` or by `id`, on phone numbers or email addresses (`identifiers`) or on everyone on a list (`contact_list_id`). A `name` creates the tag when none has it (ignoring case); the result's `created` says so. `identifiers` return counts; a `contact_list_id` is tagged in the background and returns `queued: true` and a `job_id` with no counts, and the outcome shows as the tag's `member_count` in `list_tags` once it finishes. `fire_triggers` (default true for `identifiers`, false for a list) says whether newly tagged contacts enter the tag's live triggers, which messages them; the result carries `triggers.entered`. Requires `confirm: true`. |

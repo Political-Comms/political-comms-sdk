@@ -846,12 +846,19 @@ export interface MediaFile {
   file_size_bytes?: number;
   /** Inferred from the file extension; null when unknown. */
   content_type?: string | null;
+  file_type?: MediaFileType;
   status?: MediaStatus;
   /** Why the file failed, in plain language. Null unless `status` is `failed`. */
   failure_reason?: string | null;
   uploaded_via_api?: boolean;
   [key: string]: unknown;
 }
+
+/**
+ * What a media file is. `contact_card` (.vcf), `document` (.pdf) and `calendar`
+ * (.ics) are stored exactly as uploaded, 600 KB or smaller, and are `mms` only.
+ */
+export type MediaFileType = "image" | "video" | "contact_card" | "document" | "calendar";
 
 export type MediaStatus = "optimizing" | "ready" | "failed";
 
@@ -869,6 +876,7 @@ export interface MediaFileDetail {
   failure_reason?: string | null;
   /** Inferred from the file extension; null when unknown. */
   content_type?: string | null;
+  file_type?: MediaFileType;
   /** 0 until the file has been fetched and measured. */
   file_size_bytes?: number;
   storage_key?: string | null;
@@ -899,13 +907,54 @@ export interface ListMediaQuery {
  */
 export type MediaUsage = "mms" | "email_asset";
 
+export interface ContactCardPhone {
+  /** E.164, such as "+15551234567". */
+  number: string;
+  type: 'cell' | 'work' | 'home';
+}
+
+/** At least one of first_name, last_name or organization is required. */
+export interface CreateContactCardRequest {
+  first_name?: string;
+  last_name?: string;
+  organization?: string;
+  title?: string;
+  /** One to three numbers. */
+  phones: ContactCardPhone[];
+  email?: string;
+  /** HTTPS URL. */
+  url?: string;
+  /** A ready image in the media library, added as a small square photo. */
+  photo_media_id?: string;
+  organization_id?: string;
+  brand_id?: string;
+}
+
+export interface CreateCalendarInviteRequest {
+  title: string;
+  /** ISO 8601 with a UTC offset or Z. Stored as an exact instant. */
+  starts_at: string;
+  /** ISO 8601 with a UTC offset or Z; must be after starts_at. */
+  ends_at: string;
+  location?: string;
+  /** HTTPS URL. */
+  url?: string;
+  description?: string;
+  organization_id?: string;
+  brand_id?: string;
+}
+
 export interface ImportMediaRequest {
-  /** HTTPS URL of the media file to import. The server retrieves and stores it. */
+  /**
+   * HTTPS URL of the file to import: an image, a video, or a contact card
+   * (.vcf), PDF (.pdf) or calendar invite (.ics). For those three the extension
+   * in the URL decides the kind, and the file must be 600 KB or smaller.
+   */
   source_url: string;
   organization_id?: string;
   brand_id?: string;
   name?: string;
-  /** Defaults to 'mms'. Use 'email_asset' for images an email template references. */
+  /** Defaults to 'mms'. Use 'email_asset' for images an email template references; contact cards, PDFs and calendar invites are 'mms' only. */
   usage?: MediaUsage;
 }
 

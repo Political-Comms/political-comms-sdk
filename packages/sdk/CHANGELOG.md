@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.28.0] - 2026-12-15
+
+### Added
+- `MediaFile.file_type` and `MediaFileDetail.file_type` (type `MediaFileType`: `image`, `video`, `contact_card`, `document`, `calendar`). `importMedia` now accepts a URL to a contact card (.vcf), PDF (.pdf) or calendar invite (.ics); the extension decides the kind, the file is stored as uploaded, 600 KB or smaller, and `usage` must be `mms`.
+- `createContactCard(body, options?)` and `createCalendarInvite(body, options?)` (`POST /media/contact-cards`, `POST /media/calendar-invites`) build the file from fields and return a ready `MediaFileDetail`; types `CreateContactCardRequest`, `ContactCardPhone` and `CreateCalendarInviteRequest`.
+
 ## [0.27.1] - 2026-12-14
 
 ### Added

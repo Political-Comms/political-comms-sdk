@@ -27,6 +27,8 @@ import type {
   GetMessageStatsQuery,
   HierarchyNode,
   ImportContactListRequest,
+  CreateCalendarInviteRequest,
+  CreateContactCardRequest,
   ImportMediaRequest,
   LedgerUsage,
   LedgerUsageByInitiator,
@@ -516,6 +518,22 @@ export class PoliticalCommsClient {
     options?: RequestOptions,
   ): Promise<ApiResponse<MediaImportResult>> {
     return this.request('POST', '/media', undefined, body, options);
+  }
+
+  /** POST /media/contact-cards. The result is ready at once; pass its `media_id` in `media_ids`. */
+  createContactCard(
+    body: CreateContactCardRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<MediaFileDetail>> {
+    return this.request('POST', '/media/contact-cards', undefined, body, options);
+  }
+
+  /** POST /media/calendar-invites. The result is ready at once; pass its `media_id` in `media_ids`. */
+  createCalendarInvite(
+    body: CreateCalendarInviteRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<MediaFileDetail>> {
+    return this.request('POST', '/media/calendar-invites', undefined, body, options);
   }
 
   /** GET /media/{id} */

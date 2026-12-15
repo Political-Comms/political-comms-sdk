@@ -79,7 +79,7 @@ await client.scheduleProject(projectId, {
 
 A test, or any send, can also target a test phone number such as `+12025550101` (any number ending 555-0100 through 555-0199) to get a fixed delivered or failed outcome without texting a real phone. See [Test phone numbers](https://docs.politicalcomms.com/api-reference/testing).
 
-One method exists per API operation, named after its `operationId`: `listOrganizations`, `getHierarchy`, `listBrands`, `listCampaigns`, `getCampaignThroughput`, `listTrackingDomains`, `listPhoneNumbers`, `listWebhookEndpoints`, `getWebhookEndpoint`, `listTollFreeVerifications`, `getTollFreeVerification`, `listContactLists`, `getContactList`, `importContactList`, `analyzeContactList`, `downloadContactList`, `deleteContactList`, `listTags`, `createTag`, `renameTag`, `deleteTag`, `addTagContacts`, `removeTagContacts`, `tagContacts`, `untagContacts`, `listMedia`, `importMedia`, `getMedia`, `deleteMedia`, `listProjects`, `createProject`, `getAllProjectStats`, `getProject`, `updateProject`, `getProjectStats`, `getProjectSurveyResults`, `getProjectThroughput`, `getProjectSendCheck`, `listProjectRecipients`, `testProject`, `scheduleProject`, `unscheduleProject`, `pauseProject`, `startProject`, `endProject`, `addProjectRecipient`, `createProjectHook`, `copyProject`, `listConversations`, `getConversation`, `listConversationMessages`, `replyToConversation`, `getMessageStats`, `getLedgerUsage`, `getLedgerUsageByInitiator`.
+One method exists per API operation, named after its `operationId`: `listOrganizations`, `getHierarchy`, `listBrands`, `listCampaigns`, `getCampaignThroughput`, `listTrackingDomains`, `listPhoneNumbers`, `listWebhookEndpoints`, `getWebhookEndpoint`, `listTollFreeVerifications`, `getTollFreeVerification`, `listContactLists`, `getContactList`, `importContactList`, `analyzeContactList`, `downloadContactList`, `deleteContactList`, `listTags`, `createTag`, `renameTag`, `deleteTag`, `addTagContacts`, `removeTagContacts`, `tagContacts`, `untagContacts`, `listMedia`, `importMedia`, `createContactCard`, `createCalendarInvite`, `getMedia`, `deleteMedia`, `listProjects`, `createProject`, `getAllProjectStats`, `getProject`, `updateProject`, `getProjectStats`, `getProjectSurveyResults`, `getProjectThroughput`, `getProjectSendCheck`, `listProjectRecipients`, `testProject`, `scheduleProject`, `unscheduleProject`, `pauseProject`, `startProject`, `endProject`, `addProjectRecipient`, `createProjectHook`, `copyProject`, `listConversations`, `getConversation`, `listConversationMessages`, `replyToConversation`, `getMessageStats`, `getLedgerUsage`, `getLedgerUsageByInitiator`.
 
 ## Create a survey
 
@@ -192,6 +192,28 @@ Once a tag has a live trigger, tagging contacts into it MESSAGES them. `listTags
 tag's `live_triggers`; `addTagContacts`, `tagContacts`, and `importContactList` take
 `fire_triggers` (default true for `identifiers`, false for a `contact_list_id` or an
 import), and a 200 reports `triggers.entered`.
+
+## Contact cards and calendar invites
+
+Build a contact card (.vcf) or a calendar invite (.ics) from fields. The file is ready
+immediately; its `media_id` goes in `media_ids`. Nothing is charged for creating one.
+Contact cards are supported on nearly every phone; some phones show a calendar invite as a
+file or a link.
+
+```ts
+const card = await client.createContactCard({
+  first_name: 'Dana',
+  organization: 'Rivera for State Senate',
+  phones: [{ number: '+15551234567', type: 'work' }],
+});
+await client.replyToConversation(conversationId, {
+  text: 'Save our office number',
+  media_ids: [card.data.media_id],
+});
+```
+
+`createCalendarInvite({ title, starts_at, ends_at })` takes ISO 8601 times with an offset or
+`Z`; the event is an exact instant, shown in each recipient's own time zone.
 
 ## Tracked links
 
@@ -357,7 +379,7 @@ await client.replyToConversation(conversationId, { text: 'Thanks for reaching ou
   idempotencyKey: 'reply-' + messageId,
 });
 
-// Reply with an image or video from the media library (one flat-rate MMS).
+// Reply with media (image, video, contact card, PDF or calendar invite) from the media library (one flat-rate MMS).
 await client.replyToConversation(conversationId, { text: 'Here is the flyer', media_ids: [mediaId] });
 
 // Recover inbound messages missed while a webhook endpoint was down.

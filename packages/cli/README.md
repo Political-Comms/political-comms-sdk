@@ -77,6 +77,10 @@ conversations reply <id>         Send a real reply (--text and/or --media-id, on
 media list                       List media files
 media get <id>                   Show one media file
 media delete <id>                Delete an unused media file
+media create-contact-card        Build a contact card (--phone "+15551234567:cell|work|home", repeatable, 1 to 3;
+                                 --first-name, --last-name, --organization, --title, --email, --url, --photo-media-id)
+media create-calendar-invite     Build a calendar invite (--title, --starts-at, --ends-at with an offset or Z;
+                                 --location, --url, --description)
 stats messages                   Message stats (--from, --to; default last 30 days)
 usage                            Billing usage (--from, --to; default last 30 days)
 webhooks endpoints list          List webhook endpoints (--limit, --cursor)

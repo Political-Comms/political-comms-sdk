@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.25.0] - 2026-12-15
+
+### Added
+- `media create-contact-card` (`--phone "+15551234567:cell|work|home"`, repeatable, 1 to 3; `--first-name`, `--last-name`, `--organization`, `--title`, `--email`, `--url`, `--photo-media-id`) builds a contact card and saves it to the media library. It prints the media id to pass as `--media-id`.
+- `media create-calendar-invite` (`--title`, `--starts-at`, `--ends-at` with a UTC offset or `Z`; `--location`, `--url`, `--description`) builds a calendar invite the same way.
+
+### Changed
+- Requires `@political-comms/sdk` ^0.28.0.
+
 ## [0.24.0] - 2026-12-12
 
 ### Added

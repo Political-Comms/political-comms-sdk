@@ -126,6 +126,8 @@ function makeClient(overrides: Partial<Record<keyof CliClient, unknown>> = {}): 
     listMedia: vi.fn(() => ok([{ id: 'media_1', name: 'rally-photo.jpg', status: 'ready', org_name: 'Civic Action Fund' }])),
     getMedia: vi.fn(() => ok({ media_id: 'media_1', name: 'rally-photo.jpg', status: 'ready' })),
     deleteMedia: vi.fn(() => ok({ media_id: 'media_1', name: 'rally-photo.jpg', deleted: true })),
+    createContactCard: vi.fn(() => ok({ media_id: 'media_2', name: 'Dana Rivera.vcf', status: 'ready' })),
+    createCalendarInvite: vi.fn(() => ok({ media_id: 'media_3', name: 'Volunteer phone bank.ics', status: 'ready' })),
     getMessageStats: vi.fn(() => ok({ totals: { sent: 10 }, daily: [] })),
     getLedgerUsage: vi.fn(() => ok({ organization_name: 'Civic Action Fund', totals: { total_cost: 12.5 } })),
     listWebhookEndpoints: vi.fn(() =>
@@ -606,11 +608,62 @@ describe('commands', () => {
     expect(out[0]).toBe('Deleted media rally-photo.jpg.');
   });
 
+  it('media create-contact-card builds phones from repeated --phone and prints the media id', async () => {
+    const client = makeClient();
+    const { io, out } = makeIO();
+    const code = await main(
+      ['media', 'create-contact-card', '--first-name', 'Dana', '--phone', '+15551234567:work', '--phone', '+15557654321'],
+      deps(client, io),
+    );
+    expect(code).toBe(0);
+    expect(client.createContactCard).toHaveBeenCalledWith({
+      first_name: 'Dana',
+      last_name: undefined,
+      organization: undefined,
+      title: undefined,
+      phones: [
+        { number: '+15551234567', type: 'work' },
+        { number: '+15557654321', type: 'cell' },
+      ],
+      email: undefined,
+      url: undefined,
+      photo_media_id: undefined,
+      organization_id: undefined,
+      brand_id: undefined,
+    });
+    expect(out[0]).toContain('--media-id media_2');
+  });
+
+  it('media create-contact-card exits 2 on a bad phone type or no phone', async () => {
+    const client = makeClient();
+    const bad = makeIO();
+    expect(await main(['media', 'create-contact-card', '--phone', '+15551234567:fax'], deps(client, bad.io))).toBe(2);
+    const none = makeIO();
+    expect(await main(['media', 'create-contact-card', '--first-name', 'Dana'], deps(client, none.io))).toBe(2);
+    expect(client.createContactCard).not.toHaveBeenCalled();
+  });
+
+  it('media create-calendar-invite sends the instants and requires --title', async () => {
+    const client = makeClient();
+    const { io, out } = makeIO();
+    const code = await main(
+      ['media', 'create-calendar-invite', '--title', 'Volunteer phone bank', '--starts-at', '2027-01-09T18:00:00-05:00', '--ends-at', '2027-01-09T20:30:00-05:00'],
+      deps(client, io),
+    );
+    expect(code).toBe(0);
+    expect(client.createCalendarInvite).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Volunteer phone bank', starts_at: '2027-01-09T18:00:00-05:00', ends_at: '2027-01-09T20:30:00-05:00' }),
+    );
+    expect(out[0]).toContain('--media-id media_3');
+    const missing = makeIO();
+    expect(await main(['media', 'create-calendar-invite', '--starts-at', 'x', '--ends-at', 'y'], deps(client, missing.io))).toBe(2);
+  });
+
   it('exits 2 on an unknown media subcommand', async () => {
     const { io, err } = makeIO();
     const code = await main(['media', 'frobnicate'], deps(makeClient(), io));
     expect(code).toBe(2);
-    expect(err.join('\n')).toContain('media <list|get|delete>');
+    expect(err.join('\n')).toContain('media <list|get|delete|create-contact-card|create-calendar-invite>');
   });
 
   it('conversations list forwards filters and renders a table', async () => {

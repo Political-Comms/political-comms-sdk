@@ -4,6 +4,7 @@ import { readQuestionsFile } from './surveyQuestions';
 import type {
   AddTagContactsResult,
   ContactListImportError,
+  ContactCardPhone,
   CreateProjectRequest,
   CreateTagRequest,
   ProjectFollowUps,
@@ -53,6 +54,8 @@ export type CliClient = Pick<
   | 'listConversationMessages'
   | 'replyToConversation'
   | 'listMedia'
+  | 'createContactCard'
+  | 'createCalendarInvite'
   | 'getMedia'
   | 'deleteMedia'
   | 'getMessageStats'
@@ -149,6 +152,15 @@ Commands:
   media list                       List media files
   media get <id>                   Show one media file
   media delete <id>                Delete an unused media file
+  media create-contact-card        Build a contact card (.vcf) and save it to media
+                                   (--phone "+15551234567:cell|work|home",
+                                   repeatable, 1 to 3; --first-name, --last-name,
+                                   --organization, --title, --email, --url,
+                                   --photo-media-id; one name field required).
+                                   Prints the media id to pass as --media-id
+  media create-calendar-invite     Build a calendar invite (.ics) and save it to media
+                                   (--title, --starts-at, --ends-at with a UTC
+                                   offset or Z; --location, --url, --description)
   stats messages                   Message stats (--from, --to; default last 30 days)
   usage                            Billing usage (--from, --to; default last 30 days)
   webhooks endpoints list          List webhook endpoints (--limit, --cursor)
@@ -276,6 +288,17 @@ const PARSE_OPTIONS = {
   cursor: { type: 'string' },
   text: { type: 'string' },
   type: { type: 'string' },
+  'first-name': { type: 'string' },
+  'last-name': { type: 'string' },
+  organization: { type: 'string' },
+  title: { type: 'string' },
+  email: { type: 'string' },
+  url: { type: 'string' },
+  'photo-media-id': { type: 'string' },
+  'starts-at': { type: 'string' },
+  'ends-at': { type: 'string' },
+  location: { type: 'string' },
+  description: { type: 'string' },
 } as const;
 
 class UsageError extends Error {}
@@ -445,7 +468,10 @@ async function dispatch(client: CliClient, positionals: string[], flags: Flags, 
       return conversationsCommand(client, sub, arg, flags, io);
 
     case 'media': {
-      requireSub(sub, ['list', 'get', 'delete'], 'media');
+      requireSub(sub, ['list', 'get', 'delete', 'create-contact-card', 'create-calendar-invite'], 'media');
+      if (sub === 'create-contact-card' || sub === 'create-calendar-invite') {
+        return mediaCreateCommand(client, sub, flags, io);
+      }
       if (sub === 'list') {
         const result = await client.listMedia({
           organization_id: flags['organization-id'],
@@ -1348,6 +1374,59 @@ async function conversationsCommand(
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+async function mediaCreateCommand(
+  client: CliClient,
+  sub: 'create-contact-card' | 'create-calendar-invite',
+  flags: Flags,
+  io: CliIO,
+): Promise<number> {
+  const scope = { organization_id: flags['organization-id'], brand_id: flags['brand-id'] };
+  const result =
+    sub === 'create-contact-card'
+      ? await client.createContactCard({
+          first_name: flags['first-name'],
+          last_name: flags['last-name'],
+          organization: flags.organization,
+          title: flags.title,
+          phones: parseContactCardPhones(flags.phone ?? []),
+          email: flags.email,
+          url: flags.url,
+          photo_media_id: flags['photo-media-id'],
+          ...scope,
+        })
+      : await client.createCalendarInvite({
+          title: requireFlag(flags.title, '--title'),
+          starts_at: requireFlag(flags['starts-at'], '--starts-at'),
+          ends_at: requireFlag(flags['ends-at'], '--ends-at'),
+          location: flags.location,
+          url: flags.url,
+          description: flags.description,
+          ...scope,
+        });
+  if (flags.json) return printJson(io, result);
+  io.out(`Created ${str(result.data?.name)}. Attach it with --media-id ${str(result.data?.media_id)}.`);
+  return 0;
+}
+
+/** `--phone "+15551234567:work"`; the type defaults to cell. */
+function parseContactCardPhones(values: string[]): ContactCardPhone[] {
+  if (values.length < 1 || values.length > 3) {
+    throw new UsageError('media create-contact-card takes 1 to 3 --phone values, like "+15551234567:cell"');
+  }
+  return values.map((value) => {
+    const [number = '', type = 'cell'] = value.split(':');
+    if (type !== 'cell' && type !== 'work' && type !== 'home') {
+      throw new UsageError(`--phone type must be cell, work or home, got "${type}"`);
+    }
+    return { number, type };
+  });
+}
+
+function requireFlag(value: string | undefined, flag: string): string {
+  if (!value) throw new UsageError(`media create-calendar-invite requires ${flag}`);
+  return value;
+}
 
 function requireSub(sub: string | undefined, allowed: string[], command: string): void {
   if (!sub || !allowed.includes(sub)) {

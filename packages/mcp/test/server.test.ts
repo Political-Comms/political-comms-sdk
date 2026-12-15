@@ -26,6 +26,8 @@ const EXPECTED_TOOLS = [
   'get_message_stats',
   'get_ledger_usage',
   'list_tags',
+  'create_contact_card',
+  'create_calendar_invite',
   'create_tag',
   'rename_tag',
   'add_tag_contacts',
@@ -343,6 +345,25 @@ describe('political-comms MCP server tag requests', () => {
     const { request, text } = await call('list_tags', { organization_id: 'org_2' });
     expect(request).toEqual({ method: 'GET', path: '/v1/tags?organization_id=org_2', body: undefined });
     expect(JSON.parse(text).data[0].name).toBe('Volunteers');
+  });
+
+  it('create_contact_card POSTs the card and returns the ready media file', async () => {
+    reply.data = { media_id: 'media_9', status: 'ready', file_type: 'contact_card' };
+    const phones = [{ number: '+15551234567', type: 'work' }];
+    const { request, text } = await call('create_contact_card', { first_name: 'Dana', phones });
+    expect(request).toEqual({
+      method: 'POST',
+      path: '/v1/media/contact-cards',
+      body: { first_name: 'Dana', phones },
+    });
+    expect(JSON.parse(text).data.media_id).toBe('media_9');
+  });
+
+  it('create_calendar_invite POSTs the event instants', async () => {
+    reply.data = { media_id: 'media_10', status: 'ready', file_type: 'calendar' };
+    const body = { title: 'Volunteer phone bank', starts_at: '2027-01-09T18:00:00-05:00', ends_at: '2027-01-09T20:30:00-05:00' };
+    const { request } = await call('create_calendar_invite', body);
+    expect(request).toEqual({ method: 'POST', path: '/v1/media/calendar-invites', body });
   });
 
   it('create_tag POSTs a manual tag by name', async () => {
