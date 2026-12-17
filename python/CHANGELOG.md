@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.27.0] - 2026-12-16
+
+### Added
+- `skip_days` on `create_project`, `update_project` and `create_email_campaign`: days a project or campaign does not send on, such as holidays and Black Friday. `[]` is off. Reads carry it too; Python returns plain dicts, so no model change is needed.
+
 ## [0.26.0] - 2026-12-15
 
 ### Added

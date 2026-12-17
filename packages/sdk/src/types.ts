@@ -818,6 +818,50 @@ export interface SendTagFields {
   suppression_tag_ids?: string[];
 }
 
+/**
+ * A day a project or email campaign does not send on. Holidays:
+ * `new_years_day`, `mlk_day`, `presidents_day`, `memorial_day`, `juneteenth`,
+ * `independence_day`, `labor_day`, `columbus_day`, `veterans_day`,
+ * `thanksgiving`, `christmas_eve`, `christmas_day`, `new_years_eve`. Busy days:
+ * `black_friday`, `cyber_monday`, `day_before_thanksgiving`,
+ * `super_bowl_sunday`. Other days: `easter_sunday`, `mothers_day`,
+ * `fathers_day`, `halloween`. Election Day is never on the list; only the
+ * actual date is skipped, not an observed weekday.
+ */
+export type SkipDay =
+  | "new_years_day"
+  | "easter_sunday"
+  | "memorial_day"
+  | "independence_day"
+  | "labor_day"
+  | "thanksgiving"
+  | "christmas_eve"
+  | "christmas_day"
+  | "new_years_eve"
+  | "mlk_day"
+  | "presidents_day"
+  | "juneteenth"
+  | "columbus_day"
+  | "veterans_day"
+  | "black_friday"
+  | "cyber_monday"
+  | "day_before_thanksgiving"
+  | "super_bowl_sunday"
+  | "mothers_day"
+  | "fathers_day"
+  | "halloween";
+
+/**
+ * Skipped days on a write. `[]` (the default) is off; an unknown key is a 400
+ * naming it. Nothing from the project or campaign sends on those dates: what
+ * is due goes on the next day that is not skipped. A text project decides the
+ * day by the recipients' time zones; an email campaign by its `timezone`, and
+ * a follow-up inherits the first email's days.
+ */
+export interface SkipDaysField {
+  skip_days?: SkipDay[];
+}
+
 // ---------------------------------------------------------------------------
 // Media
 // ---------------------------------------------------------------------------
@@ -1131,7 +1175,7 @@ export interface EndProjectResult {
 }
 
 /** List item returned by GET /projects. */
-export interface Project {
+export interface Project extends SkipDaysField {
   id?: string;
   name?: string;
   type?: ProjectType;
@@ -1191,7 +1235,7 @@ export interface SurveyQuestion {
  * Full project object returned by GET /projects/{id} and PATCH /projects/{id}.
  * Note: project_id (not id) and organization_id (not org_id).
  */
-export interface ProjectDetail {
+export interface ProjectDetail extends SkipDaysField {
   project_id?: string;
   organization_id?: string;
   channel?: string;
@@ -1480,7 +1524,7 @@ interface NoMessageFields {
   sequence_send_time?: never;
 }
 
-interface CreateProjectBase extends CreateLinkTrackingFields, NoSurveyFields {
+interface CreateProjectBase extends CreateLinkTrackingFields, NoSurveyFields, SkipDaysField {
   organization_id: string;
   /** Messaging channel. Defaults to 10dlc. */
   channel?: ProjectChannel;
@@ -1558,7 +1602,7 @@ export interface CreateTriggeredProjectRequest extends CreateProjectBase {
  * `tag_ids` entry it is created as a draft.
  */
 export interface CreateSurveyProjectRequest
-  extends CreateLinkTrackingFields, SendTagFields, NoMessageFields {
+  extends CreateLinkTrackingFields, SendTagFields, SkipDaysField, NoMessageFields {
   type: "survey";
   organization_id: string;
   campaign_id: string;
@@ -1609,7 +1653,7 @@ export interface CreateProjectResult {
 
 /** PATCH body for a broadcast or triggered project. */
 export interface UpdateMessageProjectRequest
-  extends SendTagFields, UpdateLinkTrackingFields, NoSurveyFields {
+  extends SendTagFields, SkipDaysField, UpdateLinkTrackingFields, NoSurveyFields {
   /**
    * Editable while the project is draft, awaiting_test, ready, or paused.
    * Only organization_id and type are immutable.
@@ -1673,7 +1717,7 @@ export interface UpdateMessageProjectRequest
  * Any edit returns the survey to `awaiting_test`.
  */
 export interface UpdateSurveyProjectRequest
-  extends SendTagFields, UpdateLinkTrackingFields, NoMessageFields {
+  extends SendTagFields, SkipDaysField, UpdateLinkTrackingFields, NoMessageFields {
   channel?: never;
   campaign_id?: never;
   name?: string;
@@ -2633,7 +2677,7 @@ export type EmailCampaignApprovalStatus =
 /** A campaign with follow-ups reads `broadcast`; there is no `sequence` type. */
 export type EmailCampaignType = "broadcast" | "triggered";
 
-export interface EmailCampaign {
+export interface EmailCampaign extends SkipDaysField {
   id: string;
   name: string;
   /** Fixed at creation. */
@@ -2777,7 +2821,7 @@ export interface CreateEmailSequenceRequest {
   steps: CreateEmailSequenceStepRequest[];
 }
 
-export interface CreateEmailCampaignRequest extends SendTagFields {
+export interface CreateEmailCampaignRequest extends SendTagFields, SkipDaysField {
   name: string;
   sender_identity_id: string;
   /**

@@ -10,6 +10,7 @@ import type {
   ProjectFollowUps,
   ProjectSurveyResults,
   ScheduleTimezone,
+  SkipDay,
   SurveyQuestionInput,
   TagActivityEvent,
   TagContactsQueuedResult,
@@ -192,6 +193,8 @@ Create flags (projects create):
                                    tags, repeatable
   --suppression-tag-id <id>        Leave out contacts carrying this tag,
                                    repeatable
+  --skip-days <keys>               Comma-separated days not to send on, such as
+                                   christmas_eve,christmas_day,black_friday
   --body <text>                    Message text (required unless survey)
   --campaign-id <id>               10DLC campaign
   --brand-id <id>                  10DLC brand
@@ -256,6 +259,7 @@ const PARSE_OPTIONS = {
   'tag-id': { type: 'string', multiple: true },
   'require-tag-id': { type: 'string', multiple: true },
   'suppression-tag-id': { type: 'string', multiple: true },
+  'skip-days': { type: 'string' },
   identifier: { type: 'string', multiple: true },
   activity: { type: 'string' },
   'within-days': { type: 'string' },
@@ -997,6 +1001,12 @@ const MESSAGE_FLAGS: Array<keyof Flags> = [
   'stop-on-click', 'send-time', 'timezone',
 ];
 
+/** The API names an unknown key in its 400, so the CLI only splits the list. */
+function skipDays(value: string | undefined): SkipDay[] | undefined {
+  if (value === undefined) return undefined;
+  return value.split(',').map((key) => key.trim()).filter(Boolean) as SkipDay[];
+}
+
 function createProjectRequest(flags: Flags): CreateProjectRequest {
   if (flags.type !== undefined && flags.type !== 'broadcast' && flags.type !== 'survey') {
     throw new UsageError('--type must be broadcast or survey');
@@ -1010,6 +1020,7 @@ function createProjectRequest(flags: Flags): CreateProjectRequest {
     tag_ids: flags['tag-id'],
     require_tag_ids: flags['require-tag-id'],
     suppression_tag_ids: flags['suppression-tag-id'],
+    skip_days: skipDays(flags['skip-days']),
   };
   const common: Array<[string, unknown]> = [
     ['--name', flags.name],

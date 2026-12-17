@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.26.0] - 2026-12-16
+
+### Added
+- `projects create --skip-days <keys>`: comma-separated days the project does not send on, such as `christmas_eve,christmas_day,black_friday`. The API rejects an unknown key and names it.
+
 ## [0.25.0] - 2026-12-15
 
 ### Added

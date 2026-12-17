@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.29.0] - 2026-12-16
+
+### Added
+- `skip_days` (type `SkipDay`, mixin `SkipDaysField`) on `createProject`, `updateProject`, `createEmailCampaign` bodies and on `Project`, `ProjectDetail` and `EmailCampaign` reads: days a project or campaign does not send on, such as holidays and Black Friday. `[]` is off.
+
 ## [0.28.0] - 2026-12-15
 
 ### Added

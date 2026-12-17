@@ -1523,6 +1523,16 @@ class TestTags:
         assert seen["body"]["suppression_tag_ids"] == ["t3"]
         assert "contact_list_ids" not in seen["body"]
 
+    def test_skip_days_on_project_update_and_email_campaign(self):
+        seen = {}
+        with make_client(self.record(seen, {"project_id": "proj_1"})) as client:
+            client.update_project("proj_1", skip_days=["christmas_day", "black_friday"])
+            assert seen["body"] == {"skip_days": ["christmas_day", "black_friday"]}
+            client.update_project("proj_1", skip_days=[])
+            assert seen["body"] == {"skip_days": []}
+            client.create_email_campaign("N", "s_1", ["l_1"], skip_days=["halloween"])
+        assert seen["body"]["skip_days"] == ["halloween"]
+
     def test_update_project_sends_empty_lists_to_clear_fields(self):
         seen = {}
         with make_client(self.record(seen, {"project_id": "proj_1"})) as client:

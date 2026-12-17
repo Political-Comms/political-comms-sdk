@@ -32,7 +32,8 @@ projects recipients <id>         List who a project sent to (--status, --search,
 projects send-check <id>         Advisory warnings and send-time hint (--send-at, --timezone)
 projects create                  Create a project (--contact-list-id and/or
                                  --tag-id; --require-tag-id,
-                                 --suppression-tag-id; follow-ups with
+                                 --suppression-tag-id; --skip-days
+                                 christmas_day,black_friday; follow-ups with
                                  --follow-up, --stop-on-reply, --stop-on-click,
                                  --send-time, --timezone; a survey with
                                  --type survey --questions-file)
@@ -139,6 +140,7 @@ npx @political-comms/cli projects create \
   --contact-list-id cl_123 \
   --tag-id tag_123 \
   --suppression-tag-id tag_staff \
+  --skip-days christmas_eve,christmas_day,black_friday \
   --body "Shifts open Saturday."
 
 # Trigger on a tag: once a tag has a live trigger (`tags list` shows it under

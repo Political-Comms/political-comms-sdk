@@ -1221,6 +1221,16 @@ describe('triggered projects and campaigns', () => {
     expect(body.sequence_send_time).toBe('10:00');
   });
 
+  it('sends skip_days on a project update and an email campaign create', async () => {
+    const fetchMock = vi.fn(async () => okResponse({ skip_days: ['christmas_day'] }));
+    const client = makeClient(fetchMock as unknown as typeof fetch);
+    await client.updateProject('proj_1', { skip_days: ['christmas_day', 'black_friday'] });
+    expect(JSON.parse(call(fetchMock).init.body as string)).toEqual({ skip_days: ['christmas_day', 'black_friday'] });
+    await client.createEmailCampaign({ name: 'n', sender_identity_id: 's', list_ids: ['l'], skip_days: ['halloween'] });
+    const second = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(JSON.parse(second[1].body as string).skip_days).toEqual(['halloween']);
+  });
+
   it('PATCHes follow_ups: null to clear them', async () => {
     const fetchMock = vi.fn(async () => okResponse({ follow_ups: null }));
     const client = makeClient(fetchMock as unknown as typeof fetch);

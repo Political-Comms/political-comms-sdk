@@ -690,6 +690,7 @@ class PoliticalCommsClient:
         tag_ids: Optional[Sequence[str]] = None,
         require_tag_ids: Optional[Sequence[str]] = None,
         suppression_tag_ids: Optional[Sequence[str]] = None,
+        skip_days: Optional[Sequence[str]] = None,
         media_ids: Optional[Sequence[str]] = None,
         link_tracking_enabled: Optional[bool] = None,
         link_tracking_links: Optional[Sequence[JsonDict]] = None,
@@ -775,6 +776,13 @@ class PoliticalCommsClient:
         or scoped to the project's own brand, toll-free number, or short code).
         Survey projects take the tag fields too; triggered projects refuse them.
 
+        ``skip_days`` lists days the project does not send on, as keys of the
+        platform list (holidays such as ``christmas_day``, busy days such as
+        ``black_friday``, and others; Election Day is never on it). ``[]`` is off
+        and ``None`` is omitted; an unknown key is a 400 naming it. What is due
+        goes on the next day that is not skipped, decided by each recipient's
+        time zone. On ``update_project`` it can change while the project is live.
+
         Raises a 409 ``LIST_ANALYSIS_IN_PROGRESS`` while a contact list on the
         project is being analyzed; wait for ``analysis.status`` ``complete``.
         A 409 ``LIST_ARCHIVED`` names a list whose contacts were removed 12
@@ -841,6 +849,7 @@ class PoliticalCommsClient:
                 "tag_ids": _list(tag_ids),
                 "require_tag_ids": _list(require_tag_ids),
                 "suppression_tag_ids": _list(suppression_tag_ids),
+                "skip_days": _list(skip_days),
                 "message_text": message_text,
                 "media_ids": list(media_ids) if media_ids else None,
                 "link_tracking_enabled": link_tracking_enabled,
@@ -910,6 +919,7 @@ class PoliticalCommsClient:
         tag_ids: Optional[Sequence[str]] = None,
         require_tag_ids: Optional[Sequence[str]] = None,
         suppression_tag_ids: Optional[Sequence[str]] = None,
+        skip_days: Optional[Sequence[str]] = None,
         media_ids: Optional[Sequence[str]] = None,
         link_tracking_enabled: Optional[bool] = None,
         link_tracking_links: Optional[Sequence[JsonDict]] = None,
@@ -969,6 +979,9 @@ class PoliticalCommsClient:
         ``tag_ids`` entry (or is a draft), and ``suppression_list_ids=[]`` or
         ``media_ids=[]`` removes them all. ``None`` leaves a field unchanged.
 
+        ``skip_days`` replaces the skipped days (see ``create_project``);
+        ``skip_days=[]`` turns them off.
+
         Survey projects take ``name``, the phone number, list, tag, and link
         tracking fields, ``ai_survey_analysis_enabled``, and ``questions``,
         which replaces the whole set (see ``create_project``); the channel and
@@ -1010,6 +1023,7 @@ class PoliticalCommsClient:
                 "tag_ids": _list(tag_ids),
                 "require_tag_ids": _list(require_tag_ids),
                 "suppression_tag_ids": _list(suppression_tag_ids),
+                "skip_days": _list(skip_days),
                 "media_ids": _list(media_ids),
                 "link_tracking_enabled": link_tracking_enabled,
                 "link_tracking_links": list(link_tracking_links) if link_tracking_links is not None else None,
@@ -1683,6 +1697,7 @@ class PoliticalCommsClient:
         tag_ids: Optional[Sequence[str]] = None,
         require_tag_ids: Optional[Sequence[str]] = None,
         suppression_tag_ids: Optional[Sequence[str]] = None,
+        skip_days: Optional[Sequence[str]] = None,
         idempotency_key: Optional[str] = None,
     ) -> JsonDict:
         """POST /email/campaigns.
@@ -1739,6 +1754,12 @@ class PoliticalCommsClient:
         list the sending domain can use. ``require_tag_ids`` keeps only
         recipients carrying ALL of its tags; ``suppression_tag_ids`` leaves out
         recipients carrying any of its tags.
+
+        ``skip_days`` lists days the campaign does not send on (keys of the
+        platform list, such as ``christmas_day`` or ``black_friday``; ``[]`` is
+        off; an unknown key is a 400). It applies to every follow-up. An email
+        due on a skipped day is held and goes at its usual time on the next day
+        that is not skipped, decided by the campaign's ``timezone``.
         """
         return self._request(
             "POST",
@@ -1766,6 +1787,8 @@ class PoliticalCommsClient:
                     "tag_ids": _list(tag_ids),
                     "require_tag_ids": _list(require_tag_ids),
                     "suppression_tag_ids": _list(suppression_tag_ids),
+                    "skip_days": _list(skip_days),
+                "skip_days": _list(skip_days),
                 }
             ),
             idempotency_key=idempotency_key,

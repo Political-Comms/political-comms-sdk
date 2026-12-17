@@ -26,6 +26,7 @@ import {
   type Trigger,
   type TriggerAudience,
   type ScheduleTimezone,
+  type SkipDay,
 } from '@political-comms/sdk';
 import { DOCS_TOOLS, DOCS_TOOL_NAMES, createDocsClient } from './docs.js';
 
@@ -274,6 +275,13 @@ const TAG_CONSENT_RULE =
 
 const tagIdsParam = (description: string) =>
   ({ type: 'array', items: { type: 'string' }, maxItems: 50, description }) as const;
+
+const SKIP_DAYS = [
+  'new_years_day', 'easter_sunday', 'memorial_day', 'independence_day', 'labor_day', 'thanksgiving', 'christmas_eve',
+  'christmas_day', 'new_years_eve', 'mlk_day', 'presidents_day', 'juneteenth', 'columbus_day', 'veterans_day',
+  'black_friday', 'cyber_monday', 'day_before_thanksgiving', 'super_bowl_sunday', 'mothers_day', 'fathers_day',
+  'halloween',
+] satisfies SkipDay[];
 
 const emailLimit = {
   type: 'number',
@@ -621,6 +629,15 @@ const TOOLS: Tool[] = [
         suppression_tag_ids: tagIdsParam(
           'Tag IDs: leave out recipients carrying any of these tags for this send. Cannot repeat a tag_ids or require_tag_ids entry.',
         ),
+        skip_days: {
+          type: 'array',
+          items: { type: 'string', enum: SKIP_DAYS },
+          maxItems: SKIP_DAYS.length,
+          description:
+            'Days the project does not send on; empty (the default) is off. Use it when a send could land on a ' +
+            'holiday or a busy day such as Black Friday. What is due goes on the next day that is not skipped. ' +
+            'Election Day is never on the list.',
+        },
         channel: {
           type: 'string',
           enum: ['10dlc', 'toll-free'],
@@ -1772,6 +1789,7 @@ function createSurveyRequest(args: Args): CreateSurveyProjectRequest {
     link_tracking_param_field: opt(args, 'link_tracking_param_field'),
     link_tracking_fallback_url: opt(args, 'link_tracking_fallback_url'),
     ai_survey_analysis_enabled: args.ai_survey_analysis_enabled as boolean | undefined,
+    skip_days: args.skip_days as SkipDay[] | undefined,
   };
 }
 
@@ -1802,6 +1820,7 @@ function createProjectRequest(args: Args): CreateProjectRequest {
     follow_ups: args.follow_ups as ProjectFollowUps | undefined,
     scheduled_timezone: opt(args, 'scheduled_timezone') as ScheduleTimezone | undefined,
     sequence_send_time: opt(args, 'sequence_send_time'),
+    skip_days: args.skip_days as SkipDay[] | undefined,
   };
   if (args.type === 'triggered') {
     return { ...base, type: 'triggered', trigger: args.trigger as Trigger };

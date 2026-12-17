@@ -321,6 +321,10 @@ client.create_project(
 )
 ```
 
+`create_project`, `update_project` and `create_email_campaign` also take `skip_days`, a list of
+day keys such as `["christmas_day", "black_friday"]` the send skips (`[]` is off; Election Day is
+never on the list).
+
 `create_project` and `update_project` (broadcast and survey projects alike) and
 `create_email_campaign` take the three tag fields; a campaign needs `list_ids` or `tag_ids`. A tagged contact is only sent to
 through a list row the sender can use: a tagged phone must be on a live list the

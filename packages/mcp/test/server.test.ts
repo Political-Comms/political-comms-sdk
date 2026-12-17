@@ -147,7 +147,7 @@ describe('political-comms MCP server (stdio)', () => {
     const result = await client.listTools();
     const testProject = result.tools.find((tool) => tool.name === 'test_project');
     expect(testProject).toBeTruthy();
-    const schema = testProject!.inputSchema as {
+    const schema = testProject!.inputSchema as unknown as {
       properties: Record<string, { type?: string; additionalProperties?: unknown }>;
       required: string[];
     };
@@ -215,7 +215,7 @@ describe('political-comms MCP server (stdio)', () => {
   it('offers type and trigger on create_project and no longer requires contact_list_ids', async () => {
     const result = await client.listTools();
     const tool = result.tools.find((t) => t.name === 'create_project');
-    const schema = tool!.inputSchema as {
+    const schema = tool!.inputSchema as unknown as {
       properties: Record<string, { enum?: string[] }>;
       required: string[];
     };
@@ -283,7 +283,7 @@ describe('political-comms MCP server (stdio)', () => {
   it('offers audience on start_project and schedule_email_campaign, and no too_soon anywhere', async () => {
     const result = await client.listTools();
     for (const name of ['start_project', 'schedule_email_campaign']) {
-      const props = (result.tools.find((t) => t.name === name)!.inputSchema as {
+      const props = (result.tools.find((t) => t.name === name)!.inputSchema as unknown as {
         properties: Record<string, { enum?: string[] }>;
       }).properties;
       expect(props.audience?.enum, name).toEqual(['current_and_new', 'new_only']);
@@ -513,6 +513,27 @@ describe('political-comms MCP server tag requests', () => {
     expect(request.path).toBe('/v1/projects');
     expect(request.body).toMatchObject({ tag_ids: ['t1'], require_tag_ids: ['t2'], suppression_tag_ids: ['t3'] });
     expect(request.body).not.toHaveProperty('contact_list_ids');
+  });
+
+  it('create_project passes skip_days through and offers the day keys in the schema', async () => {
+    reply.data = { project_id: 'proj_1', status: 'draft' };
+    const { request } = await call('create_project', {
+      confirm: true,
+      organization_id: 'org_1',
+      name: 'Holiday-safe',
+      protocol: 'sms',
+      message_text: 'Hi',
+      phone_number_ids: ['pn_1'],
+      tag_ids: ['t1'],
+      skip_days: ['christmas_day', 'black_friday'],
+    });
+    expect(request.body).toMatchObject({ skip_days: ['christmas_day', 'black_friday'] });
+    const tools = await client.listTools();
+    const schema = tools.tools.find((t) => t.name === 'create_project')!.inputSchema as unknown as {
+      properties: { skip_days: { items: { enum: string[] } } };
+    };
+    expect(schema.properties.skip_days.items.enum).toContain('black_friday');
+    expect(schema.properties.skip_days.items.enum).not.toContain('election_day');
   });
 
   it('create_project passes link_tracking_links through and offers it in the schema', async () => {

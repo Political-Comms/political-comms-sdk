@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.28.0] - 2026-12-16
+
+### Added
+- `create_project` takes `skip_days`: days the project does not send on, such as holidays and Black Friday. Empty is off.
+
 ## [0.27.0] - 2026-12-15
 
 ### Added

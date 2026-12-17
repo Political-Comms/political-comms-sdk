@@ -81,6 +81,17 @@ A test, or any send, can also target a test phone number such as `+12025550101` 
 
 One method exists per API operation, named after its `operationId`: `listOrganizations`, `getHierarchy`, `listBrands`, `listCampaigns`, `getCampaignThroughput`, `listTrackingDomains`, `listPhoneNumbers`, `listWebhookEndpoints`, `getWebhookEndpoint`, `listTollFreeVerifications`, `getTollFreeVerification`, `listContactLists`, `getContactList`, `importContactList`, `analyzeContactList`, `downloadContactList`, `deleteContactList`, `listTags`, `createTag`, `renameTag`, `deleteTag`, `addTagContacts`, `removeTagContacts`, `tagContacts`, `untagContacts`, `listMedia`, `importMedia`, `createContactCard`, `createCalendarInvite`, `getMedia`, `deleteMedia`, `listProjects`, `createProject`, `getAllProjectStats`, `getProject`, `updateProject`, `getProjectStats`, `getProjectSurveyResults`, `getProjectThroughput`, `getProjectSendCheck`, `listProjectRecipients`, `testProject`, `scheduleProject`, `unscheduleProject`, `pauseProject`, `startProject`, `endProject`, `addProjectRecipient`, `createProjectHook`, `copyProject`, `listConversations`, `getConversation`, `listConversationMessages`, `replyToConversation`, `getMessageStats`, `getLedgerUsage`, `getLedgerUsageByInitiator`.
 
+## Skip holidays and busy days
+
+`skip_days` on `createProject`, `updateProject` and `createEmailCampaign` (and on reads) is an
+array of `SkipDay` keys such as `'christmas_day'` or `'black_friday'`. `[]`, the default, is off;
+an unknown key is a 400 naming it. Nothing from the project or campaign sends on those dates:
+what is due goes on the next day that is not skipped. Election Day is never on the list.
+
+```ts
+await client.updateProject('proj_1', { skip_days: ['christmas_eve', 'christmas_day', 'black_friday'] });
+```
+
 ## Create a survey
 
 A survey sends `questions` instead of a message, so it takes no `protocol` or `message_text`

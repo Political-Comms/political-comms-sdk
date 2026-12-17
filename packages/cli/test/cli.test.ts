@@ -1181,6 +1181,17 @@ describe('projects create with tags', () => {
     expect(out.join('\n')).toContain('Created project proj_9 (status: draft)');
   });
 
+  it('maps --skip-days to a skip_days array', async () => {
+    const client = makeClient();
+    const { io } = makeIO();
+    const code = await main([...setup, '--tag-id', 't1', '--skip-days', 'christmas_eve, christmas_day,black_friday'], deps(client, io));
+
+    expect(code).toBe(0);
+    expect(client.createProject).toHaveBeenCalledWith(
+      expect.objectContaining({ skip_days: ['christmas_eve', 'christmas_day', 'black_friday'] }),
+    );
+  });
+
   it('exits 2 without a contact list or a tag', async () => {
     const client = makeClient();
     const { io, err } = makeIO();
