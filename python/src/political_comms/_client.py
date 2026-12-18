@@ -720,7 +720,11 @@ class PoliticalCommsClient:
 
         ``type`` is ``"broadcast"`` (default), ``"survey"``, or ``"triggered"``.
         ``phone_number_ids`` is required for every type, and ``protocol`` and
-        ``message_text`` for a broadcast or triggered project.
+        ``message_text`` for a broadcast or triggered project. SMS text is
+        normalized for GSM encoding when saved (curly quotes, long dashes and
+        non-breaking spaces become plain ones), so the returned
+        ``message_text`` can differ from the text sent; MMS text is stored
+        unchanged.
 
         A survey (``type="survey"``) sends ``questions`` instead of a message,
         so it takes no ``protocol``, ``message_text``, ``media_ids``,

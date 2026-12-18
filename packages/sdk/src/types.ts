@@ -1200,7 +1200,10 @@ export interface Project extends SkipDaysField {
   org_name?: string;
   /**
    * The message body. For a survey, the text of its first (intro) question;
-   * an empty string for a survey draft with no questions yet.
+   * an empty string for a survey draft with no questions yet. SMS text is
+   * normalized for GSM encoding when saved (curly quotes, long dashes and
+   * non-breaking spaces become plain ones), so it can differ from the text
+   * sent; MMS text is stored unchanged.
    */
   message_text?: string;
   created_at?: string;
