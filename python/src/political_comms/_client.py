@@ -130,7 +130,7 @@ class PoliticalCommsClient:
         return self._request("GET", f"/campaigns/{id}/throughput")
 
     def list_tracking_domains(self, *, organization_id: Optional[str] = None) -> JsonDict:
-        """GET /tracking-domains"""
+        """GET /tracking-domains. Each row carries ``health`` (``status``, ``checked_at``, ``low_click_carriers``)."""
         return self._request("GET", "/tracking-domains", query={"organization_id": organization_id})
 
     def list_phone_numbers(

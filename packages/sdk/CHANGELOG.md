@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.30.0] - 2026-12-18
+
+### Added
+- `TrackingDomain.health` (type `LinkDomainHealth`: `status` of `healthy`, `listed`, `low_clicks` or `unchecked`, `checked_at`, and `low_click_carriers`) on every `listTrackingDomains` row, owned and inherited. It is the daily check of how the link domain is doing with carriers.
+
 ## [0.29.0] - 2026-12-16
 
 ### Added

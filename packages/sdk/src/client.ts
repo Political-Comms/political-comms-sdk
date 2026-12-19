@@ -228,7 +228,7 @@ export class PoliticalCommsClient {
     );
   }
 
-  /** GET /tracking-domains */
+  /** GET /tracking-domains. Each row carries `health`, the daily carrier check of the link domain. */
   listTrackingDomains(
     query: ListTrackingDomainsQuery = {},
     options?: RequestOptions,

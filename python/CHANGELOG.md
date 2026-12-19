@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.28.0] - 2026-12-18
+
+### Added
+- Every `list_tracking_domains` row, owned and inherited, carries `health`: `status` (`healthy`, `listed`, `low_clicks` or `unchecked`), `checked_at`, and `low_click_carriers`. It is the daily check of how the link domain is doing with carriers. Python returns plain dicts, so no model change is needed.
+
 ## [0.27.0] - 2026-12-16
 
 ### Added

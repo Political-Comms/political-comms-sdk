@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.28.1] - 2026-12-18
+
+### Changed
+- Depends on `@political-comms/sdk` ^0.30.0, which types `health` on tracking domain rows. No tool changes.
+
 ## [0.28.0] - 2026-12-16
 
 ### Added

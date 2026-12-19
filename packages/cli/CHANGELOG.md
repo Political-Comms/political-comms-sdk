@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.26.1] - 2026-12-18
+
+### Changed
+- Depends on `@political-comms/sdk` ^0.30.0. No command changes.
+
 ## [0.26.0] - 2026-12-16
 
 ### Added

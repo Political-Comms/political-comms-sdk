@@ -203,6 +203,22 @@ export interface ListCampaignsQuery {
   brand_id?: string;
 }
 
+export type LinkDomainHealthStatus = "healthy" | "listed" | "low_clicks" | "unchecked";
+
+/**
+ * How the link domain is doing with carriers, checked daily. listed: a reputation
+ * service flags the domain, so texts carrying it can be filtered. low_clicks: recipients
+ * on the named carriers click far less than on others, a sign texts there are not
+ * arriving. unchecked: no check has answered yet. A listing outranks low clicks.
+ */
+export interface LinkDomainHealth {
+  status: LinkDomainHealthStatus;
+  /** When the daily check last ran for this domain. */
+  checked_at: string | null;
+  /** Carrier names with too few clicks. Empty unless status is low_clicks. */
+  low_click_carriers: string[];
+}
+
 /** Tracking domain owned by one of your accessible organizations. */
 export interface OwnedTrackingDomain {
   id?: string;
@@ -214,17 +230,19 @@ export interface OwnedTrackingDomain {
   created_at?: string;
   /** Short internal note set on the Domains page; null when unset. Owned rows only. */
   notes?: string | null;
+  health: LinkDomainHealth;
   [key: string]: unknown;
 }
 
 /**
  * Tracking domain inherited from a parent organization that shares it with
- * sub-organizations. Only id, domain, and source are returned.
+ * sub-organizations. Only id, domain, source, and health are returned.
  */
 export interface InheritedTrackingDomain {
   id?: string;
   domain?: string;
   source: "inherited";
+  health: LinkDomainHealth;
   [key: string]: unknown;
 }
 
