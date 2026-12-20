@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.29.0] - 2026-12-20
+
+### Changed
+- BREAKING: `health` on each `list_tracking_domains` row no longer has `low_click_carriers`. Read `flags` instead: always present, possibly empty, each `{carrier, protocol (sms, mms or rcs), reason (blocked or low_clicks)}`. `health` also gains `reputation` (`clean`, `listed` or `unknown`: the spam list check result), and `status` gains `blocked`. Precedence is listed, blocked, low_clicks, healthy, unchecked. Python returns plain dicts, so no model change is needed.
+
+### Added
+- The send-check and schedule `warnings` can carry the code `link_domain_not_in_samples`: the project's link domain does not appear in the sample messages registered for its 10DLC campaign.
+
 ## [0.28.0] - 2026-12-18
 
 ### Added

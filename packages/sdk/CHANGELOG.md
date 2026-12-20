@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.31.0] - 2026-12-20
+
+### Changed
+- BREAKING: `LinkDomainHealth.low_click_carriers` is removed. Read `flags` instead: always present, possibly empty, each `{ carrier, protocol: 'sms' | 'mms' | 'rcs', reason: 'blocked' | 'low_clicks' }`, so a problem names the network and message type. `LinkDomainHealth` also gains `reputation` (`clean`, `listed` or `unknown`: the spam list check result), and `LinkDomainHealthStatus` gains `blocked` (carriers rejected a meaningful share of real sends on that network and message type). `status` precedence is listed, blocked, low_clicks, healthy, unchecked; `checked_at` is when the spam list check last answered. New type `LinkDomainHealthFlag`.
+
+### Added
+- `SendCheckWarning.code` gains `link_domain_not_in_samples`: the project's link domain does not appear in the sample messages registered for its 10DLC campaign. A warning, never a block.
+
 ## [0.30.0] - 2026-12-18
 
 ### Added

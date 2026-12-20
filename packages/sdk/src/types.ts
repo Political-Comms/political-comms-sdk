@@ -203,20 +203,32 @@ export interface ListCampaignsQuery {
   brand_id?: string;
 }
 
-export type LinkDomainHealthStatus = "healthy" | "listed" | "low_clicks" | "unchecked";
+export type LinkDomainHealthStatus = "healthy" | "listed" | "blocked" | "low_clicks" | "unchecked";
+
+/** One network and message type with a problem on a link domain. */
+export interface LinkDomainHealthFlag {
+  /** Carrier name, such as Verizon. */
+  carrier: string;
+  protocol: "sms" | "mms" | "rcs";
+  reason: "blocked" | "low_clicks";
+}
 
 /**
- * How the link domain is doing with carriers, checked daily. listed: a reputation
- * service flags the domain, so texts carrying it can be filtered. low_clicks: recipients
- * on the named carriers click far less than on others, a sign texts there are not
- * arriving. unchecked: no check has answered yet. A listing outranks low clicks.
+ * How the link domain is doing with carriers, checked daily. listed: the spam list check
+ * flags the domain, so texts carrying it can be filtered. blocked: carriers rejected a
+ * meaningful share of real sends on the named network and message type. low_clicks:
+ * recipients there click far less than on others, a sign texts are not arriving.
+ * unchecked: the spam list check has not answered yet. Precedence: listed, blocked,
+ * low_clicks, healthy, unchecked.
  */
 export interface LinkDomainHealth {
   status: LinkDomainHealthStatus;
-  /** When the daily check last ran for this domain. */
+  /** When the spam list check last answered for this domain. */
   checked_at: string | null;
-  /** Carrier names with too few clicks. Empty unless status is low_clicks. */
-  low_click_carriers: string[];
+  /** The spam list check result; unknown until it answers. */
+  reputation: "clean" | "listed" | "unknown";
+  /** Each network and message type with a problem. Always present, possibly empty. */
+  flags: LinkDomainHealthFlag[];
 }
 
 /** Tracking domain owned by one of your accessible organizations. */
@@ -1894,7 +1906,8 @@ export interface SendCheckWarning {
     | 'brand_name_missing'
     | 'restricted_terms'
     | 'spam_styling'
-    | 'list_not_analyzed';
+    | 'list_not_analyzed'
+    | 'link_domain_not_in_samples';
   message: string;
   fix: string;
 }
