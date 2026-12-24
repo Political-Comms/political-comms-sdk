@@ -107,7 +107,8 @@ Commands:
   projects survey-results <id>     Show survey results (survey projects only)
   projects create                  Create a project (see create flags)
   projects test <id>               Send a test message (--phone, repeatable;
-                                   --set tag=value, repeatable)
+                                   --set tag=value, repeatable); lists any
+                                   opted-out numbers it skipped
   projects schedule <id>           Schedule a send (--send-at, --timezone,
                                    [--daily-cap-bypass])
   projects unschedule <id>         Remove a schedule
@@ -902,7 +903,11 @@ async function projectsCommand(
         test_contacts: phones.map((phone) => (mergeValues ? { phone, merge_values: mergeValues } : { phone })),
       });
       if (flags.json) return printJson(io, result);
-      io.out(`Queued ${str(result.data?.tests_sent) || phones.length} test message(s) for project ${id}.`);
+      const queued = result.data?.test_messages?.length ?? phones.length;
+      io.out(`Queued ${queued} test message(s) for project ${id}.`);
+      for (const skipped of result.data?.opted_out ?? []) {
+        io.out(`Not sent to ${skipped.phone}: ${skipped.message}`);
+      }
       return 0;
     }
 

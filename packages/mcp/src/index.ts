@@ -732,7 +732,9 @@ const TOOLS: Tool[] = [
     description:
       'Send real test messages for a project to up to 50 explicit phone numbers. This delivers ' +
       'actual SMS or MMS to those recipients and incurs cost. Numbers ending 555-0100 to 555-0199 are ' +
-      'test phone numbers that never reach a phone and return a fixed outcome.',
+      'test phone numbers that never reach a phone and return a fixed outcome. A number that has ' +
+      'opted out is not sent or charged and is listed in `opted_out`; tell the user which were ' +
+      'skipped. A 409 CONTACT_OPTED_OUT means every number has opted out and nothing was sent.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2171,7 +2173,7 @@ async function callTool(client: PoliticalCommsClient, name: string, args: Args):
 
 async function start(): Promise<void> {
   const server = new Server(
-    { name: 'political-comms', version: '0.28.1' },
+    { name: 'political-comms', version: '0.29.0' },
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 

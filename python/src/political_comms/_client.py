@@ -1171,6 +1171,10 @@ class PoliticalCommsClient:
         fallback chain (inline fallback, then org default, then standard default, then empty)
         for any tag not present. Omitting ``merge_values`` keeps the old behavior of sampling
         a contact from the project's lists.
+
+        Numbers that have opted out are not sent or charged and are listed in
+        ``data["opted_out"]`` as ``{"phone": masked, "message": why}``. Raises a 409
+        ``CONTACT_OPTED_OUT`` when every number in the request has opted out.
         """
         return self._request(
             "POST",

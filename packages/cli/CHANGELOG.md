@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.27.0] - 2026-12-23
+
+### Changed
+- `projects test` lists each opted-out number it did not send to, and why, and counts only the queued messages. Depends on `@political-comms/sdk` ^0.32.0.
+
 ## [0.26.1] - 2026-12-18
 
 ### Changed

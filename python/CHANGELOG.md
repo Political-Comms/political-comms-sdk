@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.30.0] - 2026-12-23
+
+### Added
+- `test_project` returns `data["opted_out"]`: the numbers that were not sent to or charged because they have opted out, each `{"phone", "message"}` with the phone masked. Python returns plain dicts, so no model change is needed.
+- `test_project` can raise a 409 `CONTACT_OPTED_OUT` when every number in the request has opted out. Nothing is sent or charged.
+
 ## [0.29.0] - 2026-12-20
 
 ### Changed

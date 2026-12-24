@@ -2133,6 +2133,17 @@ export interface TestProjectResult {
     sent_to?: string;
     [key: string]: unknown;
   }>;
+  /**
+   * Numbers in the request that were not sent to or charged because they have
+   * opted out. Empty when there are none. When every number has opted out the
+   * request is refused with 409 `CONTACT_OPTED_OUT` instead.
+   */
+  opted_out?: Array<{
+    /** Masked recipient number, e.g. +1555****101. */
+    phone: string;
+    /** Why the number was refused, and whether texting START undoes it. */
+    message: string;
+  }>;
   [key: string]: unknown;
 }
 

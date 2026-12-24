@@ -195,6 +195,7 @@ npx @political-comms/cli projects schedule proj_123 \
 npx @political-comms/cli projects schedule proj_123 \
   --send-at 2026-11-03T09:00:00 --timezone America/New_York --daily-cap-bypass
 
+# A test skips opted-out numbers without charge and lists them
 # Rehearse a failure without texting a real phone: a test phone number
 # (555-0100 through 555-0199 in any area code) never reaches a carrier
 npx @political-comms/cli projects test proj_123 --phone +12025550101

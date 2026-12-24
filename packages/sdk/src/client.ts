@@ -692,6 +692,8 @@ export class PoliticalCommsClient {
   /**
    * POST /projects/{id}/test. A contact's `merge_values` overrides sampling from the
    * project's lists for that contact; its tags render from the supplied values instead.
+   * Opted-out numbers are not sent or charged and are listed in `opted_out`. Throws a
+   * 409 `CONTACT_OPTED_OUT` when every number in the request has opted out.
    */
   testProject(
     id: string,

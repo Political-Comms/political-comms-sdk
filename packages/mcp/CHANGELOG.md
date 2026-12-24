@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.29.0] - 2026-12-23
+
+### Changed
+- The `test_project` tool description now covers opted-out numbers (`opted_out`, 409 `CONTACT_OPTED_OUT`). Depends on `@political-comms/sdk` ^0.32.0.
+
 ## [0.28.1] - 2026-12-18
 
 ### Changed

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.32.0] - 2026-12-23
+
+### Added
+- `TestProjectResult.opted_out`: the numbers in a `testProject` request that were not sent to or charged because they have opted out, each `{ phone, message }` with the phone masked. Empty when there are none.
+- `testProject` can answer 409 `CONTACT_OPTED_OUT` when every number in the request has opted out. Nothing is sent or charged.
+
 ## [0.31.0] - 2026-12-20
 
 ### Changed
