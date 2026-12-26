@@ -1,5 +1,81 @@
 # Changelog
 
+## [0.30.0] - 2026-12-26
+
+### Changed (breaking)
+- The tool list is redrawn around resources: 56 tools become 22. Each resource has one read tool (`read_*`, with `view` for stats, recipients and other sub-reads) and at most one write tool (`write_*`, with a required `action`). The old names are removed, with no aliases. No capability is lost; the table below maps every one.
+- Every write needs `confirm: true`. A call without it answers with what the action does and whether it charges. For `write_projects` `schedule` it also quotes the project's cost estimate and recipient count when the API has them.
+- Each call is checked against the fields its own action or view takes before any API request.
+- `write_tags` `create` refuses a call with both or neither of `name` and `activity_event`, and `within_days` on a manual tag.
+- `write_tags` `add_contacts` refuses a call with both or neither of `identifiers` and `contact_list_id`.
+- `search_docs` and `get_doc` are unchanged.
+
+### Migrating from 0.29.0
+
+| 0.29.0 tool | 0.30.0 tool | Call it with |
+|---|---|---|
+| `list_organizations` | `read_organizations` | `view: list` |
+| `get_hierarchy` | `read_organizations` | `view: hierarchy` |
+| `list_projects` | `read_projects` | `view: list` |
+| `get_project` | `read_projects` | `view: detail` |
+| `get_project_throughput` | `read_projects` | `view: throughput` |
+| `list_project_recipients` | `read_projects` | `view: recipients` |
+| `get_project_send_check` | `read_projects` | `view: send_check` |
+| `get_campaign_throughput` | `read_campaigns` | `view: throughput` |
+| `get_project_stats` | `read_projects` | `view: stats` |
+| `get_project_survey_results` | `read_projects` | `view: survey_results` |
+| `list_contact_lists` | `read_contact_lists` | `view: list` |
+| `get_contact_list` | `read_contact_lists` | `view: detail` |
+| `download_contact_list` | `read_contact_lists` | `view: download` |
+| `get_message_stats` | `read_message_stats` | none needed |
+| `get_ledger_usage` | `read_billing` | `view: usage` |
+| `create_project` | `write_projects` | `action: create` |
+| `test_project` | `write_projects` | `action: test` |
+| `schedule_project` | `write_projects` | `action: schedule` |
+| `unschedule_project` | `write_projects` | `action: unschedule` |
+| `pause_project` | `write_projects` | `action: pause` |
+| `start_project` | `write_projects` | `action: start` |
+| `end_project` | `write_projects` | `action: end` |
+| `add_project_recipient` | `write_projects` | `action: add_recipient` |
+| `create_project_hook` | `write_projects` | `action: create_hook` |
+| `copy_project` | `write_projects` | `action: copy` |
+| `list_conversations` | `read_conversations` | `view: list` |
+| `get_conversation` | `read_conversations` | `view: detail` |
+| `list_conversation_messages` | `read_conversations` | `view: messages` |
+| `reply_to_conversation` | `write_conversations` | `action: reply` |
+| `list_webhook_endpoints` | `read_webhook_endpoints` | `view: list` |
+| `get_webhook_endpoint` | `read_webhook_endpoints` | `view: detail` |
+| `list_email_domains` | `read_email_domains` | `view: list` |
+| `get_email_domain` | `read_email_domains` | `view: detail` |
+| `list_email_senders` | `read_email_senders` | none needed |
+| `list_email_suppressions` | `read_email_suppressions` | none needed |
+| `list_email_campaigns` | `read_email_campaigns` | `view: list` |
+| `get_email_campaign` | `read_email_campaigns` | `view: detail` |
+| `get_email_campaign_stats` | `read_email_campaigns` | `view: stats` |
+| `schedule_email_campaign` | `write_email_campaigns` | `action: schedule` |
+| `unschedule_email_campaign` | `write_email_campaigns` | `action: unschedule` |
+| `pause_email_campaign` | `write_email_campaigns` | `action: pause` |
+| `resume_email_campaign` | `write_email_campaigns` | `action: resume` |
+| `end_email_campaign` | `write_email_campaigns` | `action: end` |
+| `add_email_campaign_recipient` | `write_email_campaigns` | `action: add_recipient` |
+| `create_email_campaign_hook` | `write_email_campaigns` | `action: create_hook` |
+| `list_email_templates` | `read_email_templates` | `view: list` |
+| `get_email_template` | `read_email_templates` | `view: detail` |
+| `list_tags` | `read_tags` | none needed |
+| `create_contact_card` | `write_media` | `action: create_contact_card` |
+| `create_calendar_invite` | `write_media` | `action: create_calendar_invite` |
+| `create_tag` | `write_tags` | `action: create` |
+| `rename_tag` | `write_tags` | `action: update` |
+| `add_tag_contacts` | `write_tags` | `action: add_contacts` |
+| `import_contact_list` | `write_contact_lists` | `action: import` |
+
+The arguments are the old ones, with these differences:
+
+- `confirm: true` is now required on every write, including `unschedule`, `pause`, `end`, `copy`, `create_hook`, the two media builders, and the tag actions `create` and `update`.
+- `copy_project` took `project_id`; `write_projects` `copy` takes `id`.
+- `view: detail` is the default when `id` is given and `view: list` when it is not, so both can be left out.
+- A field that the chosen action or view does not take is refused by name before any API call, as are a missing required field and a value of the wrong type.
+
 ## [0.29.0] - 2026-12-23
 
 ### Changed

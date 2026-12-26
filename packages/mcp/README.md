@@ -37,78 +37,136 @@ staging API); it defaults to `https://api.politicalcomms.com/v1`.
 
 ## Tools
 
-Read only:
+22 tools: one read tool per resource, one write tool where the resource can change, and two docs tools.
 
-| Tool | Description |
+A read tool lists. Give it an `id` to read one record, or a `view` for anything else.
+
+| Read tool | Views |
 |------|-------------|
-| `list_organizations` | List organizations visible to the API key. Doubles as a credential check. |
-| `get_hierarchy` | Full organization hierarchy tree with brands. |
-| `list_projects` | List messaging projects, filterable by organization, brand, or campaign. |
-| `get_project` | Full configuration of one project. |
-| `get_project_stats` | Delivery and engagement stats for one project. |
-| `get_project_survey_results` | Topline survey results for a survey project: per-question option counts and percentages, completion and dropoff rates. Returns a 409 `NOT_A_SURVEY` error for other projects. |
-| `get_project_throughput` | Carrier-limit estimate for one project: recipients per carrier and how long AT&T takes (`will_pause` is always false). |
-| `list_project_recipients` | Who a project sent to, with status, failure reason, replied, clicked, and tags; filter by status, phone prefix, or tag; paginated. |
-| `get_project_send_check` | Advisory warnings and a send-time hint for one project, optionally for a planned `at` and `timezone`. Warnings never block a send. |
-| `get_campaign_throughput` | A campaign's T-Mobile daily cap, use today, and AT&T per-minute rates. |
-| `list_contact_lists` | Contact lists, each with its `channels` (`text`, `email`) and `email` side. `channel` is `text` (default), `email`, or `all`. |
-| `get_contact_list` | One contact list with import progress, analysis, and `downloads` URLs. A failed import side carries `error` (`{ code, message }`) saying why. |
-| `download_contact_list` | A contact list as CSV text (`type` original or analyzed), truncated at 100,000 characters. |
-| `get_message_stats` | Aggregate message stats for a date range. |
-| `get_ledger_usage` | Billing usage for a date range. |
-| `list_tags` | Contact tags of one organization: manual tags with a member count, activity tags (`donated`, `clicked`, `responded`, `sent`, optionally within N days), and each tag's `live_triggers` (the started triggered projects and campaigns listening for it). |
-| `list_conversations` | Conversations with at least one inbound message, sorted by last inbound message. |
-| `get_conversation` | One conversation: status, contact, message counts, last activity. |
-| `list_conversation_messages` | Messages in one conversation, newest first. |
-| `list_webhook_endpoints` | Outbound webhook endpoints with delivery health (`enabled`, `failing_since`, `disabled_reason`). Read-only. |
-| `get_webhook_endpoint` | One webhook endpoint: URL, event types, and delivery health. The signing secret is never returned. |
-| `list_email_domains` | Email sending domains and their DNS verification status. |
-| `get_email_domain` | One sending domain, including the DNS records to publish. |
-| `list_email_senders` | Email sender identities (From addresses). |
-| `list_email_suppressions` | Suppressed addresses at org, identity, or list scope. |
-| `list_email_campaigns` | Email campaigns with status and audience counts. |
-| `get_email_campaign` | One campaign, including `blocked`: why it will not schedule. |
-| `get_email_campaign_stats` | Report tiles and per-link clicks. |
-| `list_email_templates` | Saved email templates with subject and last-updated time. |
-| `get_email_template` | One template including its full HTML body. |
+| `read_organizations` | `list` (doubles as a credential check), `hierarchy` (the full tree with brands). |
+| `read_campaigns` | `throughput`: a 10DLC campaign's T-Mobile daily cap, use today, and AT&T per-minute rates. |
+| `read_contact_lists` | `list` (`channel` is `text`, the default, `email`, or `all`), `detail` (import progress, analysis, `downloads` URLs, and the `error` of a failed import side), `download` (CSV text, `type` original or analyzed, truncated at 100,000 characters). |
+| `read_tags` | Lists the contact tags of one organization: manual tags with a member count, activity tags (`donated`, `clicked`, `responded`, `sent`, optionally within N days), and each tag's `live_triggers`. |
+| `read_projects` | `list`, `detail`, `stats`, `survey_results` (409 `NOT_A_SURVEY` for other projects), `throughput` (carrier-limit estimate), `recipients` (filter by status, phone prefix, or tag; paginated), `send_check` (advisory warnings and a send-time hint; never blocks a send). |
+| `read_message_stats` | Aggregate message stats for a date range. |
+| `read_conversations` | `list` (threads with at least one inbound message), `detail`, `messages`. |
+| `read_email_campaigns` | `list`, `detail` (with `blocked`: why it will not schedule), `stats` (report tiles and per-link clicks). |
+| `read_email_templates` | `list`, `detail` (with the full HTML body). |
+| `read_email_domains` | `list`, `detail` (with the DNS records to publish). |
+| `read_email_senders` | Lists sender identities (From addresses). |
+| `read_email_suppressions` | Lists suppressed addresses at org, identity, or list scope. |
+| `read_billing` | `usage`: billing usage for a date range. |
+| `read_webhook_endpoints` | `list`, `detail`: endpoints with delivery health. The signing secret is never returned. |
 
-Write (each is annotated as non read-only; `create_project`, `test_project`, `schedule_project`, `start_project`, `add_project_recipient`, `reply_to_conversation`, `schedule_email_campaign`, `resume_email_campaign`, `add_email_campaign_recipient`, `add_tag_contacts`, and `import_contact_list` additionally require `confirm: true` because they send real messages or write contacts):
+A write tool takes a required `action`, that action's own fields, and `confirm: true`. Without `confirm: true` nothing runs, and the answer says what the action does and whether it charges. For `write_projects` `schedule` the answer also quotes the project's cost estimate when the API has one.
 
-| Tool | Description |
-|------|-------------|
-| `import_contact_list` | Import a CSV as a new list of phones, emails, or both, or as a do-not-contact list; an audience import can tag its contacts (`tag_ids`, `tag_names`, `tags_column`), and `fire_triggers` (default false) enters newly tagged contacts into those tags' live triggers. Requires `confirm: true`. |
-| `create_contact_card` | Build a contact card (.vcf) from `phones` and a name or `organization`, save it to the media library, and return the media file. Put its `media_id` in `media_ids` when sending. Not charged. |
-| `create_calendar_invite` | Build a calendar invite (.ics) from `title`, `starts_at` and `ends_at` (ISO 8601 with an offset or `Z`), save it to the media library, and return the media file. Put its `media_id` in `media_ids`. Not charged. |
-| `create_tag` | Create a manual tag by `name`, or an activity tag by `activity_event` and optional `within_days`. |
-| `rename_tag` | Rename a manual tag. |
-| `add_tag_contacts` | Put a manual tag, named by `name` or by `id`, on phone numbers or email addresses (`identifiers`) or on everyone on a list (`contact_list_id`). A `name` creates the tag when none has it (ignoring case); the result's `created` says so. `identifiers` return counts; a `contact_list_id` is tagged in the background and returns `queued: true` and a `job_id` with no counts, and the outcome shows as the tag's `member_count` in `list_tags` once it finishes. `fire_triggers` (default true for `identifiers`, false for a list) says whether newly tagged contacts enter the tag's live triggers, which messages them; the result carries `triggers.entered`. Requires `confirm: true`. |
-| `create_project` | Create a draft messaging project, a survey (`type: survey` with `campaign_id` and `questions` instead of `protocol` and `message_text`), or a triggered project (`type: triggered` with a `trigger`, no contact list). Recipients are `contact_list_ids` plus contacts carrying ANY `tag_ids` tag; `require_tag_ids` keeps only contacts carrying ALL of its tags; `suppression_tag_ids` leaves tagged contacts out. `skip_days` lists days the project does not send on (holidays, Black Friday and similar; Election Day is never on the list). A tagged contact is only sent to when it is on a live list the sender can use. Takes `follow_ups`, a tag trigger (`source: tag`), and `trigger.start` (`immediate` or `next_day`) with `scheduled_timezone` and `sequence_send_time`. |
-| `test_project` | Send real test messages to explicit phone numbers. Numbers ending 555-0100 to 555-0199 are [test phone numbers](https://docs.politicalcomms.com/api-reference/testing) that never reach a phone and return a fixed outcome. Opted-out numbers are skipped without charge and listed in `opted_out`; `409 CONTACT_OPTED_OUT` means every number has opted out. |
-| `schedule_project` | Commit a bulk send at a specific date and time. |
-| `unschedule_project` | Remove a project's schedule. |
-| `pause_project` | Pause a running or scheduled send; resume with `schedule_project`. |
-| `start_project` | Start or resume a triggered project; a tag trigger's first start takes `audience` (`current_and_new` or `new_only`). Requires `confirm: true`. |
-| `end_project` | End a triggered project. Final: recipients still waiting are not sent. |
-| `add_project_recipient` | Add one recipient to an active triggered project; sends a real text. Requires `confirm: true`. |
-| `create_project_hook` | Mint the inbound hook URL (Zapier, Make, n8n) for a triggered project; replaces any previous URL. |
-| `copy_project` | Copy a project into a new draft (drops lists, schedule, and stats). |
-| `reply_to_conversation` | Send a real reply (text, one `media_ids` entry for MMS, or both) inside an existing conversation. Requires `confirm: true`. |
-| `schedule_email_campaign` | Commit an email send. Requires `confirm: true`. |
-| `unschedule_email_campaign` | Return a scheduled campaign to a draft state. |
-| `pause_email_campaign` | Pause a scheduled, compiling, or sending email campaign (`pause_reason: api`); the platform never resumes it. Safe to repeat. |
-| `resume_email_campaign` | Resume a paused email campaign now, or at `resume_at`; sends mail. Requires `confirm: true`. |
-| `end_email_campaign` | End a triggered email campaign. Final. |
-| `add_email_campaign_recipient` | Add one recipient to a triggered email campaign; sends a real email. Requires `confirm: true`. |
-| `create_email_campaign_hook` | Mint the inbound hook URL for a triggered email campaign; replaces any previous URL. |
+| Write tool | Action | What it does | Charges |
+|------|------|-------------|------|
+| `write_contact_lists` | `import` | Import a CSV as a new list of phones, emails, or both, or as a do-not-contact list. An audience import can tag its contacts (`tag_ids`, `tag_names`, `tags_column`); `fire_triggers` (default false) enters newly tagged contacts into those tags' live triggers. | Only for messages that live triggers send |
+| `write_tags` | `create` | Create a manual tag by `name`, or an activity tag by `activity_event` and optional `within_days`. | No |
+| | `update` | Rename a manual tag. | No |
+| | `add_contacts` | Put a manual tag, named by `name` or by `id`, on `identifiers` (phone numbers or email addresses) or on everyone on a `contact_list_id`. A list is tagged in the background: the result is `queued: true` and a `job_id` with no counts, and the outcome shows as the tag's `member_count`. `fire_triggers` (default true for `identifiers`, false for a list) says whether newly tagged contacts enter the tag's live triggers, which messages them. | Only for messages that live triggers send |
+| `write_projects` | `create` | Create a draft broadcast, survey (`type: survey`), or triggered project (`type: triggered`). Recipients are `contact_list_ids` plus contacts carrying ANY `tag_ids` tag; `require_tag_ids` keeps only contacts carrying ALL of its tags; `suppression_tag_ids` leaves tagged contacts out. `skip_days` lists days the project does not send on. | No |
+| | `copy` | Copy a project into a new draft (drops lists, schedule, and stats). | No |
+| | `test` | Send real test messages to explicit phone numbers. Numbers ending 555-0100 to 555-0199 are [test phone numbers](https://docs.politicalcomms.com/api-reference/testing) that never reach a phone. Opted-out numbers are skipped without charge and listed in `opted_out`; `409 CONTACT_OPTED_OUT` means every number has opted out. | Yes |
+| | `schedule` | Commit a bulk send at a date and time, or resume a paused one. | Yes |
+| | `unschedule` | Remove the schedule. | No |
+| | `pause` | Pause a running or scheduled send. | No |
+| | `start` | Start or resume a triggered project; a tag trigger's first start takes `audience` (`current_and_new` or `new_only`). | Yes |
+| | `end` | End a triggered project. Final: recipients still waiting are not sent. | No |
+| | `add_recipient` | Add one recipient to an active triggered project; sends a real text. | Yes |
+| | `create_hook` | Mint the inbound hook URL (Zapier, Make, n8n) for a triggered project; replaces any previous URL. | No |
+| `write_media` | `create_contact_card` | Build a contact card (.vcf) from `phones` and a name or `organization`. Put the result's `media_id` in `media_ids` when sending. | No |
+| | `create_calendar_invite` | Build a calendar invite (.ics) from `title`, `starts_at` and `ends_at` (ISO 8601 with an offset or `Z`). | No |
+| `write_conversations` | `reply` | Send a real reply (text, one `media_ids` entry for MMS, or both) inside an existing conversation. | Yes |
+| `write_email_campaigns` | `schedule` | Send at `scheduled_at`, or now without it; also starts a triggered campaign. | Yes |
+| | `unschedule` | Return a scheduled campaign to a draft state. | No |
+| | `pause` | Pause a scheduled, compiling, or sending campaign (`pause_reason: api`); the platform never resumes it. | No |
+| | `resume` | Resume a paused campaign now, or at `resume_at`. | Yes |
+| | `end` | End a triggered campaign. Final. | No |
+| | `add_recipient` | Add one recipient to a triggered campaign; sends a real email. | Yes |
+| | `create_hook` | Mint the inbound hook URL for a triggered campaign; replaces any previous URL. | No |
+
+### Migrating from 0.29.0
+
+0.30.0 replaces the 56 tools of 0.29.0 and removes their names; there are no aliases. Update
+any prompt, allow list, or saved instruction that names one. `search_docs` and `get_doc` are
+unchanged.
+
+| 0.29.0 tool | 0.30.0 tool | Call it with |
+|---|---|---|
+| `list_organizations` | `read_organizations` | `view: list` |
+| `get_hierarchy` | `read_organizations` | `view: hierarchy` |
+| `list_projects` | `read_projects` | `view: list` |
+| `get_project` | `read_projects` | `view: detail` |
+| `get_project_throughput` | `read_projects` | `view: throughput` |
+| `list_project_recipients` | `read_projects` | `view: recipients` |
+| `get_project_send_check` | `read_projects` | `view: send_check` |
+| `get_campaign_throughput` | `read_campaigns` | `view: throughput` |
+| `get_project_stats` | `read_projects` | `view: stats` |
+| `get_project_survey_results` | `read_projects` | `view: survey_results` |
+| `list_contact_lists` | `read_contact_lists` | `view: list` |
+| `get_contact_list` | `read_contact_lists` | `view: detail` |
+| `download_contact_list` | `read_contact_lists` | `view: download` |
+| `get_message_stats` | `read_message_stats` | none needed |
+| `get_ledger_usage` | `read_billing` | `view: usage` |
+| `create_project` | `write_projects` | `action: create` |
+| `test_project` | `write_projects` | `action: test` |
+| `schedule_project` | `write_projects` | `action: schedule` |
+| `unschedule_project` | `write_projects` | `action: unschedule` |
+| `pause_project` | `write_projects` | `action: pause` |
+| `start_project` | `write_projects` | `action: start` |
+| `end_project` | `write_projects` | `action: end` |
+| `add_project_recipient` | `write_projects` | `action: add_recipient` |
+| `create_project_hook` | `write_projects` | `action: create_hook` |
+| `copy_project` | `write_projects` | `action: copy` |
+| `list_conversations` | `read_conversations` | `view: list` |
+| `get_conversation` | `read_conversations` | `view: detail` |
+| `list_conversation_messages` | `read_conversations` | `view: messages` |
+| `reply_to_conversation` | `write_conversations` | `action: reply` |
+| `list_webhook_endpoints` | `read_webhook_endpoints` | `view: list` |
+| `get_webhook_endpoint` | `read_webhook_endpoints` | `view: detail` |
+| `list_email_domains` | `read_email_domains` | `view: list` |
+| `get_email_domain` | `read_email_domains` | `view: detail` |
+| `list_email_senders` | `read_email_senders` | none needed |
+| `list_email_suppressions` | `read_email_suppressions` | none needed |
+| `list_email_campaigns` | `read_email_campaigns` | `view: list` |
+| `get_email_campaign` | `read_email_campaigns` | `view: detail` |
+| `get_email_campaign_stats` | `read_email_campaigns` | `view: stats` |
+| `schedule_email_campaign` | `write_email_campaigns` | `action: schedule` |
+| `unschedule_email_campaign` | `write_email_campaigns` | `action: unschedule` |
+| `pause_email_campaign` | `write_email_campaigns` | `action: pause` |
+| `resume_email_campaign` | `write_email_campaigns` | `action: resume` |
+| `end_email_campaign` | `write_email_campaigns` | `action: end` |
+| `add_email_campaign_recipient` | `write_email_campaigns` | `action: add_recipient` |
+| `create_email_campaign_hook` | `write_email_campaigns` | `action: create_hook` |
+| `list_email_templates` | `read_email_templates` | `view: list` |
+| `get_email_template` | `read_email_templates` | `view: detail` |
+| `list_tags` | `read_tags` | none needed |
+| `create_contact_card` | `write_media` | `action: create_contact_card` |
+| `create_calendar_invite` | `write_media` | `action: create_calendar_invite` |
+| `create_tag` | `write_tags` | `action: create` |
+| `rename_tag` | `write_tags` | `action: update` |
+| `add_tag_contacts` | `write_tags` | `action: add_contacts` |
+| `import_contact_list` | `write_contact_lists` | `action: import` |
+
+The arguments are the old ones, with these differences:
+
+- `confirm: true` is now required on every write, including `unschedule`, `pause`, `end`, `copy`, `create_hook`, the two media builders, and the tag actions `create` and `update`.
+- `copy_project` took `project_id`; `write_projects` `copy` takes `id`.
+- `view: detail` is the default when `id` is given and `view: list` when it is not, so both can be left out.
+- A field that the chosen action or view does not take is refused by name before any API call, as are a missing required field and a value of the wrong type.
+
+### Tagging
 
 Tagging by name is the simplest path: no tag has to exist first.
 
 ```json
-{ "name": "add_tag_contacts", "arguments": { "confirm": true, "name": "Volunteers", "identifiers": ["(202) 555-0101", "ada@example.org"] } }
+{ "name": "write_tags", "arguments": { "action": "add_contacts", "confirm": true, "name": "Volunteers", "identifiers": ["(202) 555-0101", "ada@example.org"] } }
 ```
 
-The result carries the `tag` (its `id` goes in `create_project` `tag_ids`) and `created`.
-The tool description tells an agent to pass a name exactly as `list_tags` returned it,
+The result carries the `tag` (its `id` goes in a project's `tag_ids`) and `created`.
+The tool description tells an agent to pass a name exactly as `read_tags` returned it,
 so a variant spelling does not create a near-duplicate tag, and to report `created: true`.
 
 The server deliberately exposes no delete operations, so deleting a tag and untagging
@@ -121,11 +179,11 @@ messages each contact newly tagged with one of those tags, at most once per pers
 first start asks who: `current_and_new` (everyone carrying the tag now too) or `new_only`.
 
 ```json
-{ "name": "start_project", "arguments": { "confirm": true, "id": "proj_123", "audience": "new_only" } }
+{ "name": "write_projects", "arguments": { "action": "start", "confirm": true, "id": "proj_123", "audience": "new_only" } }
 ```
 
-From then on, tagging a contact into that tag MESSAGES them. The `add_tag_contacts` and
-`import_contact_list` descriptions tell an agent to read `live_triggers` from `list_tags`
+From then on, tagging a contact into that tag MESSAGES them. The `write_tags` and
+`write_contact_lists` descriptions tell an agent to read `live_triggers` from `read_tags`
 first, and to get the user's explicit yes before sending `fire_triggers: true` for a list
 or an import; that yes is the `confirm: true`.
 
@@ -139,8 +197,9 @@ refuses a body that mixes a survey's fields with a message's before calling the 
 
 ```json
 {
-  "name": "create_project",
+  "name": "write_projects",
   "arguments": {
+    "action": "create",
     "confirm": true,
     "type": "survey",
     "organization_id": "org_123",
@@ -164,14 +223,15 @@ refuses a body that mixes a survey's fields with a message's before calling the 
 
 ### Tracked links
 
-`create_project` takes up to three tracked links per message as `link_tracking_links`; entry
+`write_projects` `create` takes up to three tracked links per message as `link_tracking_links`; entry
 order is tag order (`{tracking_url}`, `{tracking_url_2}`, `{tracking_url_3}`), and each link has its
 own destination and up to ten `param_fields`.
 
 ```json
 {
-  "name": "create_project",
+  "name": "write_projects",
   "arguments": {
+    "action": "create",
     "confirm": true, "organization_id": "org_1", "name": "Early vote", "protocol": "sms",
     "phone_number_ids": ["pn_1"], "brand_id": "brand_1", "campaign_id": "camp_1",
     "contact_list_ids": ["cl_1"], "message_text": "Vote: {tracking_url} Volunteer: {tracking_url_2}",
@@ -186,15 +246,16 @@ own destination and up to ten `param_fields`.
 
 ### Follow-ups
 
-`create_project` takes up to 9 follow-up texts after the first message. A person stops
+`write_projects` `create` takes up to 9 follow-up texts after the first message. A person stops
 getting them on a reply (`stop_on_reply`), a tracked-link click (`stop_on_click`), or an
 opt-out; each follow-up is charged when it sends. Day waits send at `sequence_send_time`
 in `scheduled_timezone`.
 
 ```json
 {
-  "name": "create_project",
+  "name": "write_projects",
   "arguments": {
+    "action": "create",
     "confirm": true, "organization_id": "org_1", "name": "Early vote", "protocol": "sms",
     "phone_number_ids": ["pn_1"], "brand_id": "brand_1", "campaign_id": "camp_1",
     "contact_list_ids": ["cl_1"], "message_text": "Early voting starts Monday.",
@@ -209,11 +270,11 @@ in `scheduled_timezone`.
 
 ### Email tools
 
-Email write tools need the email entitlement on the organization and return
+`write_email_campaigns` needs the email entitlement on the organization and returns
 `403 ENTITLEMENT_REQUIRED` without it; reads are open. Paid and human-driven email workflows (AI
 drafting, result exports) are dashboard features rather than tools: they cost
 money or need a human watching a send. Pausing and resuming a live send are tools
-(`pause_email_campaign`, `resume_email_campaign`); a resume that returns
+(`write_email_campaigns` `pause` and `resume`); a resume that returns
 `EMAIL_CAMPAIGN_TEST_REQUIRED` needs a test send from the dashboard first. There is no inbound email or inbox
 surface.
 
