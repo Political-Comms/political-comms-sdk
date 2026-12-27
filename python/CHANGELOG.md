@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.31.0] - 2026-12-26
+
+### Behavior change
+- Message text containing a public link shortener (bit.ly, tinyurl and similar) or a link to a numeric IP address is now refused with a 400 on project create, edit, schedule and start, conversation replies and drafts. Your own tracking links and all other links are unchanged.
+
+### Added
+- On an A/B test, `test_project` sends and charges one message per version and lists them on each entry.
+- Drafts (AI replies waiting for approval): `list_drafts`, `get_draft`, `submit_draft`, `approve_draft` (sends a real, charged text), `reject_draft`. `approve_draft` takes the `updated_at` you read with the draft; a draft rewritten since then is a 409 `DRAFT_CHANGED`.
+- `create_generation` and `get_project_report`.
+- `create_project` and `update_project` take `variants`, `ai_responses_enabled`, `ai_auto_send`, `ai_reply_limit`, `ai_disclosure_enabled`, `goal` and `additional_context`; `update_project` also takes `clear_variants`. Reads carry them and per-version figures; Python returns plain dicts.
+- Send-check warnings carry `severity` and new codes (`opt_out_missing`, `unicode_characters`, `link_domain_unhealthy`, `link_domain_new`). The opt-in `draft.status_changed` and `conversation.status_changed` webhook events are described in the README.
+
+### Changed
+- The send-check code `link_domain_not_in_samples` was removed.
+
 ## [0.30.0] - 2026-12-23
 
 ### Added

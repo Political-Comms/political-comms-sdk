@@ -12,6 +12,9 @@ import {
   PoliticalCommsError,
   type ContactCardPhone,
   type ContactListConsentSource,
+  type CreateGenerationRequest,
+  type DraftStatus,
+  type ProjectVariantInput,
   type ContactListImportPurpose,
   type ImportContactListRequest,
   type ListContactListsQuery,
@@ -262,6 +265,9 @@ const LIST_NOT_READY_RULE =
   'read_contact_lists shows `analysis.status` `complete`, then retry. A 409 `LIST_ARCHIVED` names a list ' +
   'whose contacts were removed 12 months after upload; choose another list.';
 
+const LINK_RULE =
+  'Text with a public link shortener (such as bit.ly) or a link to a numeric IP address is refused with 400.';
+
 const orgDefault = { type: 'string', description: 'Organization. Defaults to the key owner.' } as const;
 
 const recipientFields = {
@@ -384,9 +390,14 @@ function optNum(args: Args, key: string): number | undefined {
 /** A survey's body and a message's are each strict in the API; naming the field here beats its 400. */
 const MESSAGE_ONLY_ARGS = [
   'protocol', 'message_text', 'media_ids', 'opt_out_footer_enabled', 'follow_ups', 'trigger', 'brand_id',
-  'toll_free_verification_id', 'scheduled_timezone', 'sequence_send_time',
+  'toll_free_verification_id', 'scheduled_timezone', 'sequence_send_time', 'variants', 'ai_responses_enabled',
+  'ai_auto_send', 'ai_reply_limit', 'ai_disclosure_enabled', 'goal', 'additional_context',
 ];
 const SURVEY_ONLY_ARGS = ['questions', 'ai_survey_analysis_enabled'];
+const AI_AND_VARIANT_ARGS = [
+  'variants', 'ai_responses_enabled', 'ai_auto_send', 'ai_reply_limit', 'ai_disclosure_enabled', 'goal',
+  'additional_context',
+];
 
 function refuseArgs(args: Args, keys: string[], why: string): void {
   const sent = keys.filter((key) => args[key] !== undefined);
@@ -425,8 +436,10 @@ function createSurveyRequest(args: Args): CreateSurveyProjectRequest {
 function createProjectRequest(args: Args): CreateProjectRequest {
   if (args.type === 'survey') return createSurveyRequest(args);
   refuseArgs(args, SURVEY_ONLY_ARGS, 'Only a survey takes questions; pass type "survey"');
-  if (args.protocol === undefined || args.message_text === undefined) {
-    throw new Error('A broadcast or triggered project needs protocol and message_text.');
+  const variants = args.variants as ProjectVariantInput[] | undefined;
+  if (args.type === 'triggered') refuseArgs(args, AI_AND_VARIANT_ARGS, 'Only a broadcast takes these');
+  if (!variants && (args.protocol === undefined || args.message_text === undefined)) {
+    throw new Error('A broadcast needs protocol and message_text, or variants; a triggered project protocol and message_text.');
   }
   const base = {
     organization_id: s(args, 'organization_id'),
@@ -436,9 +449,9 @@ function createProjectRequest(args: Args): CreateProjectRequest {
     toll_free_verification_id: opt(args, 'toll_free_verification_id'),
     phone_number_ids: (args.phone_number_ids as string[]) ?? [],
     name: s(args, 'name'),
-    protocol: s(args, 'protocol') as 'sms' | 'mms',
+    protocol: opt(args, 'protocol') as 'sms' | 'mms',
     media_ids: args.media_ids as string[] | undefined,
-    message_text: s(args, 'message_text'),
+    message_text: opt(args, 'message_text') as string,
     link_tracking_enabled: args.link_tracking_enabled as boolean | undefined,
     link_tracking_links: args.link_tracking_links as TrackedLink[] | undefined,
     link_tracking_destination_url: opt(args, 'link_tracking_destination_url'),
@@ -459,6 +472,13 @@ function createProjectRequest(args: Args): CreateProjectRequest {
   return {
     ...base,
     type: opt(args, 'type') as 'broadcast' | undefined,
+    variants,
+    ai_responses_enabled: args.ai_responses_enabled as boolean | undefined,
+    ai_auto_send: args.ai_auto_send as boolean | undefined,
+    ai_reply_limit: optNum(args, 'ai_reply_limit'),
+    ai_disclosure_enabled: args.ai_disclosure_enabled as boolean | undefined,
+    goal: opt(args, 'goal'),
+    additional_context: opt(args, 'additional_context'),
     contact_list_ids: args.contact_list_ids as string[] | undefined,
     suppression_list_ids: args.suppression_list_ids as string[] | undefined,
     tag_ids: args.tag_ids as string[] | undefined,
@@ -932,12 +952,22 @@ const RESOURCES: Resource[] = [
             tag_id: opt(args, 'tag_id'),
           }),
       },
+      report: {
+        summary: 'What people replied (reactions and issues) and the figures of each A/B test version.',
+        input: {
+          id: idParam,
+          sections: { type: 'string', description: 'Comma-separated: insights, variants. Defaults to both.' },
+        },
+        required: ['id'],
+        run: (client, args) => client.getProjectReport(s(args, 'id'), { sections: opt(args, 'sections') }),
+      },
       send_check: {
         summary: 'Advisory warnings and a send-time hint before one project sends. They never block a send.',
         details:
-          '`warnings` each carry `code`, `message`, and `fix` (public link shortener, brand name missing, ' +
-          'restricted terms, spam styling, list not analyzed); `send_time_hint` (or null) says when sends like ' +
-          'this see fewer opt-outs. Tell the user what they say and let them decide.',
+          '`warnings` each carry `code`, `severity` (high, medium, low), `message`, and `fix` (public link ' +
+          'shortener, opt-out missing, brand name missing, restricted terms, spam styling, unicode characters, ' +
+          'link domain unhealthy or new, list not analyzed; new codes may appear); `send_time_hint` (or null) ' +
+          'says when sends like this see fewer opt-outs. Tell the user what they say and let them decide.',
         input: {
           id: idParam,
           at: { type: 'string', description: 'Planned send time, ISO 8601 with offset. Defaults to now.' },
@@ -977,7 +1007,11 @@ const RESOURCES: Resource[] = [
           'toll_free_verification_id. Recipients are the union of contact_list_ids and tag_ids (contacts ' +
           'carrying ANY of those tags); require_tag_ids then keeps only contacts carrying ALL of its tags, ' +
           'and suppression_tag_ids leaves out contacts carrying any of its tags. ' + TAG_CONSENT_RULE + ' ' +
-          'A project with neither a list nor a tag_ids entry is created as a draft. ' + LIST_NOT_READY_RULE,
+          'A project with neither a list nor a tag_ids entry is created as a draft. ' +
+          'A broadcast can send variants (an A/B test) in place of message_text. ai_responses_enabled has AI ' +
+          'write a reply to each person who texts back (each is charged); replies wait in read_drafts unless ' +
+          'ai_auto_send with ai_reply_limit sends them without approval, so turn that on only when the user ' +
+          'asks. ' + LINK_RULE + ' ' + LIST_NOT_READY_RULE,
         input: {
           organization_id: { type: 'string', description: 'Owning organization ID' },
           type: {
@@ -1006,7 +1040,38 @@ const RESOURCES: Resource[] = [
           },
           name: { type: 'string', description: 'Project name' },
           protocol: { type: 'string', enum: ['sms', 'mms'], description: 'Message protocol. Required unless type is survey.' },
-          message_text: { type: 'string', description: 'The message body to send. Required unless type is survey.' },
+          message_text: { type: 'string', description: 'The message body to send. Required unless type is survey or variants is sent.' },
+          variants: {
+            type: 'array',
+            minItems: 2,
+            maxItems: 5,
+            description: 'Broadcast only. A/B test: the versions of the message, each to its share of the audience.',
+            items: {
+              type: 'object',
+              properties: {
+                message_text: { type: 'string' },
+                label: { type: 'string', maxLength: 20 },
+                media_ids: { type: 'array', items: { type: 'string' }, maxItems: 10 },
+                weight_percent: {
+                  type: 'integer',
+                  minimum: 1,
+                  maximum: 99,
+                  description: 'On every version adding to 100, or on none',
+                },
+              },
+              required: ['message_text'],
+              additionalProperties: false,
+            },
+          },
+          ai_responses_enabled: { type: 'boolean', description: 'Broadcast only. AI writes replies for approval, each charged. Default false.' },
+          ai_auto_send: {
+            type: 'boolean',
+            description: 'Broadcast only. Send AI replies without approval; needs ai_responses_enabled and ai_reply_limit. Default false.',
+          },
+          ai_reply_limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Most replies sent by itself per conversation' },
+          ai_disclosure_enabled: { type: 'boolean', description: 'First AI reply says it is from an automated assistant' },
+          goal: { type: 'string', maxLength: 500, description: 'What a reply should move the person toward' },
+          additional_context: { type: 'string', maxLength: 2000, description: 'Facts an AI reply may state' },
           phone_number_ids: {
             type: 'array',
             items: { type: 'string' },
@@ -1128,7 +1193,8 @@ const RESOURCES: Resource[] = [
         charges: 'Charges for every test message sent.',
         details:
           'Delivers actual SMS or MMS. Numbers ending 555-0100 to 555-0199 are ' +
-          'test phone numbers that never reach a phone and return a fixed outcome. A number that has ' +
+          'test phone numbers that never reach a phone and return a fixed outcome. An A/B test sends, and ' +
+          'charges, one message per variant to each number. A number that has ' +
           'opted out is not sent or charged and is listed in `opted_out`; tell the user which were ' +
           'skipped. A 409 CONTACT_OPTED_OUT means every number has opted out and nothing was sent.',
         input: {
@@ -1447,7 +1513,7 @@ const RESOURCES: Resource[] = [
         charges: 'Charges per SMS segment, or one flat-rate MMS when media is attached.',
         details:
           'text is up to 10 SMS parts, or 1500 characters with media. A media id that is not usable returns ' +
-          'MEDIA_NOT_USABLE and nothing is charged. Final delivery state arrives on the ' +
+          'MEDIA_NOT_USABLE and nothing is charged. ' + LINK_RULE + ' Final delivery state arrives on the ' +
           'message.sent / message.delivered / message.failed webhooks.',
         input: {
           id: idParam,
@@ -1465,6 +1531,139 @@ const RESOURCES: Resource[] = [
             text: opt(args, 'text'),
             media_ids: args.media_ids as string[] | undefined,
           }),
+      },
+    },
+  },
+  {
+    name: 'read_drafts',
+    title: 'Read Drafts',
+    about: 'AI replies to contacts: the ones waiting for approval and the record of those sent or rejected.',
+    modes: {
+      list: {
+        summary: 'Drafts, newest first, one page at a time.',
+        details:
+          'status pending is what waits for approval; conversation_id with status sent is every AI reply sent in a ' +
+          'conversation. Page until `next_cursor` is null.',
+        input: {
+          organization_id: orgFilter,
+          project_id: { type: 'string', description: 'Filter to one project' },
+          conversation_id: { type: 'string', description: 'Filter to one conversation' },
+          status: { type: 'string', enum: ['pending', 'approved', 'sent', 'rejected'] },
+          limit: limitParam,
+          cursor: cursorParam,
+        },
+        run: (client, args) =>
+          client.listDrafts({
+            organization_id: opt(args, 'organization_id'),
+            project_id: opt(args, 'project_id'),
+            conversation_id: opt(args, 'conversation_id'),
+            status: opt(args, 'status') as DraftStatus | undefined,
+            limit: optNum(args, 'limit'),
+            cursor: opt(args, 'cursor'),
+          }),
+      },
+      detail: {
+        summary: 'One draft, with its record (`audit`) once approved.',
+        input: { id: idParam },
+        required: ['id'],
+        run: (client, args) => client.getDraft(s(args, 'id')),
+      },
+    },
+  },
+  {
+    name: 'write_drafts',
+    title: 'Write Drafts',
+    about: 'Queue a reply for approval, send a waiting one, or dismiss it.',
+    write: { destructive: false },
+    modes: {
+      submit: {
+        summary: 'Store a reply you wrote as the pending draft of a conversation. Sends nothing.',
+        details:
+          'One plain text message of 160 characters or fewer: no emoji, curly quotes, long dashes or stock ' +
+          'phrases. A 409 DRAFT_ALREADY_PENDING names the waiting draft_id; a 400 DRAFT_REFUSED names the ' +
+          'reason. ' + LINK_RULE,
+        input: {
+          conversation_id: { type: 'string', description: 'The conversation to reply in' },
+          text: { type: 'string', description: 'The reply' },
+          in_reply_to_message_id: { type: 'string', description: 'Inbound message it answers. Defaults to the newest.' },
+          model: { type: 'string', maxLength: 64, description: 'Your label for the AI that wrote it' },
+        },
+        required: ['conversation_id', 'text'],
+        run: (client, args) =>
+          client.submitDraft({
+            conversation_id: s(args, 'conversation_id'),
+            text: s(args, 'text'),
+            in_reply_to_message_id: opt(args, 'in_reply_to_message_id'),
+            model: opt(args, 'model'),
+          }),
+      },
+      approve: {
+        summary: 'Approve a pending draft and send it as a real text.',
+        charges: 'Charges for the message.',
+        details:
+          'Show the user the exact text first (read_drafts) and pass the updated_at read with it: a 409 ' +
+          'DRAFT_CHANGED means the draft was rewritten since, so show the new text and ask again. text replaces the wording and passes the same ' +
+          'checks. A draft is sent once: 409 DRAFT_NOT_PENDING means it was already decided. ' + LINK_RULE,
+        input: {
+          id: idParam,
+          updated_at: { type: 'string', description: 'The updated_at read with the draft' },
+          text: { type: 'string', description: 'Wording to send instead' },
+        },
+        required: ['id', 'updated_at'],
+        run: (client, args) => {
+          const text = opt(args, 'text');
+          return client.approveDraft(s(args, 'id'), {
+            updated_at: s(args, 'updated_at'),
+            ...(text !== undefined && { text }),
+          });
+        },
+      },
+      reject: {
+        summary: 'Dismiss a pending draft. It is never sent.',
+        input: { id: idParam },
+        required: ['id'],
+        run: (client, args) => client.rejectDraft(s(args, 'id')),
+      },
+    },
+  },
+  {
+    name: 'write_generations',
+    title: 'Write Generations',
+    about: 'Have AI write text on request. Nothing is stored or sent.',
+    write: { destructive: false },
+    modes: {
+      broadcast: {
+        summary: 'Write one to three broadcast texts toward a goal.',
+        charges: 'Charges one AI reply.',
+        details:
+          'Each text comes with its segments and send-check warnings. Use one as message_text, or several as ' +
+          'variants, in write_projects create. Limited to 10 requests a minute.',
+        input: {
+          goal: { type: 'string', maxLength: 500, description: 'What the text should get people to do' },
+          protocol: { type: 'string', enum: ['sms', 'mms'] },
+          context: { type: 'string', maxLength: 2000, description: 'Facts, links and dates a text may use' },
+          max_segments: { type: 'integer', minimum: 1, maximum: 3, description: 'Default 1' },
+          project_id: { type: 'string', description: 'Write for this project; its organization pays' },
+          organization_id: { type: 'string', description: 'Who pays without project_id. Defaults to the key owner.' },
+        },
+        required: ['goal', 'protocol'],
+        run: (client, args) =>
+          client.createGeneration({
+            kind: 'broadcast',
+            goal: s(args, 'goal'),
+            protocol: s(args, 'protocol') as 'sms' | 'mms',
+            context: opt(args, 'context'),
+            max_segments: optNum(args, 'max_segments'),
+            project_id: opt(args, 'project_id'),
+            organization_id: opt(args, 'organization_id'),
+          } satisfies CreateGenerationRequest),
+      },
+      report_summary: {
+        summary: 'Write a summary of a sent project from its results. Free.',
+        details: 'A 409 PROJECT_NOT_SENT means the project has not sent yet.',
+        input: { project_id: { type: 'string', description: 'A project that has sent' } },
+        required: ['project_id'],
+        run: (client, args) => client.createGeneration({ kind: 'report_summary', project_id: s(args, 'project_id') }),
       },
     },
   },
@@ -1910,7 +2109,7 @@ async function confirmationRequest(
 
 async function start(): Promise<void> {
   const server = new Server(
-    { name: 'political-comms', version: '0.30.0' },
+    { name: 'political-comms', version: '0.31.0' },
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 

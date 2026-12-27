@@ -385,11 +385,54 @@ def receive():
     return "", 200
 ```
 
+## AI replies, A/B tests, and generated text
+
+A broadcast can test 2 to 5 versions of its message (`variants`), and have AI write a reply
+to each person who texts back (`ai_responses_enabled`). Replies wait as drafts until approved,
+unless you turn on `ai_auto_send` with `ai_reply_limit`. Everything is off unless you turn it on.
+
+```python
+client.create_project(
+    "org_123", "Early vote", "sms",
+    phone_number_ids=["pn_123"], contact_list_ids=["cl_123"],
+    brand_id="brand_123", campaign_id="camp_123",
+    variants=[{"message_text": "Early voting starts Monday."}, {"message_text": "Vote early, starting Monday."}],
+    ai_responses_enabled=True,
+    goal="Get a plan to vote",
+)
+
+page = client.list_drafts(status="pending")["data"]
+for draft in page["data"]:
+    # Sends a real, charged text; reject_draft dismisses it. updated_at says which wording you read:
+    # a draft rewritten since then is a 409 DRAFT_CHANGED and nothing is sent.
+    client.approve_draft(draft["draft_id"], updated_at=draft["updated_at"])
+
+# Or queue a reply your own AI wrote for approval.
+client.submit_draft("conv_123", "Polls are open 7 to 8.", model="our-assistant")
+
+# Text written on request; nothing is stored or sent.
+written = client.create_generation("broadcast", goal="Get supporters to vote early", protocol="sms")["data"]
+
+report = client.get_project_report("proj_123")["data"]  # reply insights and per-version figures
+```
+
+`submit_draft`, `approve_draft` and `reject_draft` return the draft. A key without `public:read` gets it
+with `in_reply_to.text` and `audit` set to `None`.
+
+The `draft.status_changed` and `conversation.status_changed` webhook events (switched on per
+endpoint) say when a draft is waiting, rewritten, sent or rejected, and when a reply needs a person
+(`reason` `hostile_reply`, `not_sent`, `no_draft`, or `reply_limit_reached`, sent once when
+automatic replies stop at `ai_reply_limit`). Their `data.payload` carries ids and
+statuses only, never message text.
+
+Message text with a public link shortener (such as bit.ly) or a link to a numeric IP address is
+refused with a 400. Your own tracking links and other links are not affected.
+
 ## Email
 
 The `/v1/email` surface is wrapped in full: sending domains, sender identities,
 suppressions, templates, and campaigns.
-Paid and human-driven workflows (AI drafting, result exports) run in the dashboard.
+Paid and human-driven email workflows (AI email drafting, result exports) run in the dashboard.
 **Write methods need the email entitlement on the organization and return
 `403 ENTITLEMENT_REQUIRED` without it. Reads are open.**
 

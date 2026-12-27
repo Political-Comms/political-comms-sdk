@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.28.0] - 2026-12-26
+
+### Behavior change
+- Message text containing a public link shortener (bit.ly, tinyurl and similar) or a link to a numeric IP address is now refused with a 400 on project create, edit, schedule and start, conversation replies and drafts. Your own tracking links and all other links are unchanged.
+
+### Added
+- `drafts list|get|submit|approve|reject` (`approve` sends a real, charged text; `--updated-at` is the value you read with the draft, and a draft rewritten since then is not sent).
+- `generate broadcast|report-summary` and `projects report <id>`.
+- `projects create` takes `--variant` (A/B test), `--ai-responses`, `--ai-auto-send`, `--ai-reply-limit`, `--ai-disclosure`, `--goal` and `--context`.
+
+### Changed
+- `projects send-check` prints each warning's severity. Depends on `@political-comms/sdk` ^0.33.0.
+
 ## [0.27.0] - 2026-12-23
 
 ### Changed

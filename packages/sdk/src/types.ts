@@ -1313,6 +1313,17 @@ export interface ProjectDetail extends SkipDaysField {
    */
   opt_out_footer_enabled?: boolean;
   ai_survey_analysis_enabled?: boolean;
+  /** AI replies are written for approval. Always false on a survey or triggered project. */
+  ai_responses_enabled?: boolean;
+  /** Autopilot: AI replies are sent without approval. */
+  ai_auto_send?: boolean;
+  ai_reply_limit?: number | null;
+  /** The first AI reply in a conversation says it is from an automated assistant. */
+  ai_disclosure_enabled?: boolean;
+  goal?: string | null;
+  additional_context?: string | null;
+  /** The versions of an A/B test, in order; empty when the project has one message. */
+  variants?: ProjectVariant[];
   total_recipients?: number;
   estimated_cost_cents?: number;
   scheduled_at?: string | null;
@@ -1545,6 +1556,13 @@ interface NoSurveyFields {
 }
 
 interface NoMessageFields {
+  variants?: never;
+  ai_responses_enabled?: never;
+  ai_auto_send?: never;
+  ai_reply_limit?: never;
+  ai_disclosure_enabled?: never;
+  goal?: never;
+  additional_context?: never;
   protocol?: never;
   message_text?: never;
   media_ids?: never;
@@ -1557,7 +1575,7 @@ interface NoMessageFields {
   sequence_send_time?: never;
 }
 
-interface CreateProjectBase extends CreateLinkTrackingFields, NoSurveyFields, SkipDaysField {
+interface CreateProjectCommon extends CreateLinkTrackingFields, NoSurveyFields, SkipDaysField {
   organization_id: string;
   /** Messaging channel. Defaults to 10dlc. */
   channel?: ProjectChannel;
@@ -1582,8 +1600,6 @@ interface CreateProjectBase extends CreateLinkTrackingFields, NoSurveyFields, Sk
    */
   phone_number_id?: string;
   name: string;
-  protocol: ProjectProtocol;
-  message_text: string;
   media_ids?: string[];
   /**
    * Whether the "STOP=END" opt-out footer is appended to every outbound
@@ -1602,8 +1618,25 @@ interface CreateProjectBase extends CreateLinkTrackingFields, NoSurveyFields, Sk
   sequence_send_time?: string;
 }
 
-/** A broadcast (the default type) that sends one message to contact lists, tags, or both. */
-export interface CreateListProjectRequest extends CreateProjectBase, SendTagFields {
+interface CreateProjectBase extends CreateProjectCommon {
+  protocol: ProjectProtocol;
+  message_text: string;
+}
+
+/** A broadcast sends one message (`protocol` and `message_text`) or an A/B test (`variants`). */
+type BroadcastMessageFields =
+  | { protocol: ProjectProtocol; message_text: string; variants?: ProjectVariantInput[] | null }
+  | {
+      /** 2 to 5 versions. The first is also the project's message. */
+      variants: ProjectVariantInput[];
+      protocol?: ProjectProtocol;
+      message_text?: string;
+    };
+
+export type CreateListProjectRequest = CreateListProjectFields & BroadcastMessageFields;
+
+/** A broadcast (the default type) to contact lists, tags, or both. */
+interface CreateListProjectFields extends CreateProjectCommon, SendTagFields, ProjectAiFields {
   type?: "broadcast";
   /**
    * Contact list IDs to send to. Optional: a project with neither a list nor
@@ -1726,6 +1759,22 @@ export interface UpdateMessageProjectRequest
   /** Whether the "STOP=END" opt-out footer is appended to outbound messages. */
   opt_out_footer_enabled?: boolean;
   /**
+   * Broadcast only. Replaces every version (2 to 5); `null` goes back to one
+   * message. A 409 once the project has started sending.
+   */
+  variants?: ProjectVariantInput[] | null;
+  /** Broadcast only. An AI field left out keeps its value. */
+  ai_responses_enabled?: boolean;
+  /**
+   * Broadcast only. A request with only `ai_auto_send` or `ai_reply_limit` is
+   * applied in any status, without a new test.
+   */
+  ai_auto_send?: boolean;
+  ai_reply_limit?: number | null;
+  ai_disclosure_enabled?: boolean;
+  goal?: string | null;
+  additional_context?: string | null;
+  /**
    * Triggered projects only. A tag trigger cannot be pointed at other tags
    * once the project has started (400).
    */
@@ -1820,6 +1869,8 @@ export interface ProjectStats {
   reply_topics?: ProjectReplyTopics | null;
   /** The tags the project sends to, requires, or suppresses. Null when it uses no tags. */
   tags?: ProjectStatsTags | null;
+  /** The figures of each version of an A/B test, in order. Null when the project has one message. */
+  variants?: ProjectVariantStats[] | null;
   [key: string]: unknown;
 }
 
@@ -1901,13 +1952,20 @@ export interface ProjectReplyTopics {
 
 /** One advisory warning from GET /projects/{id}/send-check. Warnings never block a send. */
 export interface SendCheckWarning {
+  /** New codes may be added: show one you do not know as advice. */
   code:
     | 'public_shortener'
+    | 'opt_out_missing'
     | 'brand_name_missing'
     | 'restricted_terms'
     | 'spam_styling'
+    | 'unicode_characters'
+    | 'link_domain_unhealthy'
+    | 'link_domain_new'
     | 'list_not_analyzed'
-    | 'link_domain_not_in_samples';
+    | (string & {});
+  /** `high` usually costs delivery, `medium` is worth fixing, `low` is polish or cost. */
+  severity?: 'high' | 'medium' | 'low';
   message: string;
   fix: string;
 }
@@ -2131,6 +2189,11 @@ export interface TestProjectResult {
     test_message_id?: string;
     /** Masked recipient number, e.g. +1555****100. */
     sent_to?: string;
+    /**
+     * A/B test only: one message per version was sent to this number, each
+     * charged. `test_message_id` is the first of them.
+     */
+    test_messages?: Array<{ variant: string; message_id: string }>;
     [key: string]: unknown;
   }>;
   /**
@@ -3051,3 +3114,282 @@ export type EmailTemplateDraftStatus =
  */
 export type EmailTemplateDraftErrorCode =
   "EMAIL_DRAFT_INVALID" | "EMAIL_DRAFT_MODEL_ERROR" | "INSUFFICIENT_BALANCE";
+
+// ---------------------------------------------------------------------------
+// A/B tests
+// ---------------------------------------------------------------------------
+
+/** One version of a broadcast's message. */
+export interface ProjectVariantInput {
+  /** Up to 20 characters. Defaults to its letter: A, B, C. */
+  label?: string;
+  message_text: string;
+  /** A version with media is sent as MMS, one without as SMS. */
+  media_ids?: string[];
+  /** Share of the audience, 1-99. Send it on every version, adding up to 100, or on none. */
+  weight_percent?: number;
+}
+
+export interface ProjectVariant {
+  id: string;
+  label: string;
+  weight_percent: number;
+  protocol: ProjectProtocol;
+  message_text: string;
+  media_urls: string[];
+  [key: string]: unknown;
+}
+
+export interface ProjectVariantStats extends ProjectVariant {
+  /** The first version is the one the others are compared with. */
+  position: number;
+  sent: number;
+  delivered: number;
+  failed: number;
+  /** Null when it could not be read in time; likewise `respondents` and `opt_outs`. */
+  replies: number | null;
+  respondents: number | null;
+  opt_outs: number | null;
+  clicks_total: number;
+  clicks_unique: number;
+  /** Percentages. */
+  delivery_rate: number | null;
+  response_rate: number | null;
+  opt_out_rate: number | null;
+  click_through_rate: number | null;
+  /** Percent change from the first version; null on the first. */
+  lift_vs_a: {
+    response_rate?: number | null;
+    click_through_rate?: number | null;
+    opt_out_rate?: number | null;
+    [key: string]: unknown;
+  };
+}
+
+/** AI reply settings of a broadcast. Everything is off unless you turn it on. */
+export interface ProjectAiFields {
+  /** Write an AI reply to each person who texts back, for approval. Each one written is charged. */
+  ai_responses_enabled?: boolean;
+  /**
+   * Autopilot: send AI replies without approval. Needs `ai_responses_enabled`
+   * and `ai_reply_limit`. A hostile reply always waits for a person.
+   */
+  ai_auto_send?: boolean;
+  /** The most AI replies autopilot sends in one conversation, 1-100. */
+  ai_reply_limit?: number | null;
+  /** Start the first AI reply in each conversation by saying it is from an automated assistant. */
+  ai_disclosure_enabled?: boolean;
+  /** What a reply should move the person toward. Up to 500 characters. */
+  goal?: string | null;
+  /** Facts an AI reply may state. Up to 2,000 characters. */
+  additional_context?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Project report
+// ---------------------------------------------------------------------------
+
+export interface GetProjectReportQuery {
+  /** Comma-separated: `insights`, `variants`. Defaults to both. */
+  sections?: string;
+}
+
+export interface ProjectReport {
+  project_id: string;
+  /** What people replied, by reaction and by issue. */
+  insights?: ProjectReplyTopics & { pending: number };
+  /** Null when the project has one message. */
+  variants?: ProjectVariantStats[] | null;
+  [key: string]: unknown;
+}
+
+// ---------------------------------------------------------------------------
+// Drafts: AI replies waiting for approval
+// ---------------------------------------------------------------------------
+
+export type DraftStatus = 'pending' | 'approved' | 'sent' | 'rejected';
+
+/** `platform` is a reply Political Comms AI wrote; `outside` one you submitted. */
+export type DraftOrigin = 'platform' | 'outside';
+
+export interface DraftActor {
+  type: 'person' | 'api_key' | 'autopilot';
+  id: string | null;
+  name: string | null;
+}
+
+export interface DraftInboundMessage {
+  message_id: string;
+  /**
+   * Null once the message is past retention, as is `received_at`. Also null on a
+   * submit, approve or reject made with a key that lacks `public:read`.
+   */
+  text: string | null;
+  received_at: string | null;
+}
+
+/** The record behind an approved AI reply. */
+export interface DraftAudit {
+  id: string;
+  conversation_id: string;
+  project_id: string;
+  organization_id: string;
+  message_id: string | null;
+  text: string;
+  answered: DraftInboundMessage;
+  origin: DraftOrigin;
+  context: Record<string, unknown> | null;
+  validation: Record<string, unknown> | null;
+  disclosed: boolean;
+  approved_by: DraftActor;
+  approved_at: string | null;
+  created_at: string;
+  [key: string]: unknown;
+}
+
+export interface Draft {
+  draft_id: string;
+  conversation_id: string;
+  project_id: string;
+  organization_id: string;
+  status: DraftStatus;
+  text: string | null;
+  origin: DraftOrigin;
+  /** Your label from `submitDraft`; null on platform drafts. */
+  model: string | null;
+  disclosed: boolean;
+  in_reply_to: DraftInboundMessage;
+  /** The sent message; null until then. */
+  message_id: string | null;
+  approved_by: DraftActor | null;
+  rejected_by: DraftActor | null;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+  /**
+   * Null until approved, and on a submit, approve or reject made with a key that
+   * lacks `public:read`.
+   */
+  audit: DraftAudit | null;
+  [key: string]: unknown;
+}
+
+export interface ListDraftsQuery {
+  organization_id?: string;
+  project_id?: string;
+  conversation_id?: string;
+  status?: DraftStatus;
+  /** Rows per page. */
+  limit?: number;
+  /** Cursor from the previous page's `next_cursor`. */
+  cursor?: string;
+}
+
+export interface SubmitDraftRequest {
+  conversation_id: string;
+  /** One plain text message of 160 characters or fewer: no emoji, curly quotes or long dashes. */
+  text: string;
+  /** Defaults to the newest inbound message. */
+  in_reply_to_message_id?: string;
+  /** Your label for the AI that wrote it, up to 64 characters. */
+  model?: string;
+}
+
+export interface ApproveDraftRequest {
+  /** The draft's `updated_at` as you read it, with the wording you are approving. */
+  updated_at: string;
+  /** Wording to send instead of the draft's. */
+  text?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Generations: text written on request
+// ---------------------------------------------------------------------------
+
+export interface BroadcastGenerationRequest {
+  kind: 'broadcast';
+  /** What the text should get people to do, up to 500 characters. */
+  goal: string;
+  protocol: ProjectProtocol;
+  /** Facts, links and dates a text may use, up to 2,000 characters. */
+  context?: string | null;
+  /** 1-3, default 1. */
+  max_segments?: number;
+  /** Write for this project: its brand and footer apply, and its organization pays. */
+  project_id?: string | null;
+  /** Who pays when there is no `project_id`. Defaults to the key's organization. */
+  organization_id?: string;
+}
+
+export interface ReportSummaryGenerationRequest {
+  kind: 'report_summary';
+  /** A project that has sent. */
+  project_id: string;
+}
+
+export type CreateGenerationRequest = BroadcastGenerationRequest | ReportSummaryGenerationRequest;
+
+export interface BroadcastGenerationResult {
+  kind: 'broadcast';
+  variants: Array<{
+    message_text: string;
+    segments: number;
+    warnings: Array<{ code: string; severity: 'high' | 'medium' | 'low'; message: string }>;
+  }>;
+}
+
+export interface ReportSummaryGenerationResult {
+  kind: 'report_summary';
+  summary: string;
+  generated_at: string;
+}
+
+export type GenerationResult = BroadcastGenerationResult | ReportSummaryGenerationResult;
+
+// ---------------------------------------------------------------------------
+// Status webhooks (opt-in per endpoint). Ids and statuses only, never text.
+// ---------------------------------------------------------------------------
+
+/** The JSON body of a webhook delivery. Verify its signature before parsing. */
+export interface WebhookEvent<Type extends string, Payload> {
+  data: {
+    event_type: Type;
+    /** With `event_type`, the deduplication key. */
+    id: string;
+    occurred_at: string;
+    payload: Payload & { contact: Record<string, unknown> | null };
+  };
+  meta: { attempt: number; max_attempts: number };
+}
+
+export interface DraftStatusChangedPayload {
+  draft_id: string;
+  conversation_id: string;
+  project_id: string;
+  status: 'pending' | 'sent' | 'rejected';
+  origin: DraftOrigin;
+  in_reply_to_message_id: string;
+  /** Set when `status` is `sent`. */
+  message_id: string | null;
+}
+
+export interface ConversationStatusChangedPayload {
+  conversation_id: string;
+  project_id: string;
+  status: 'needs_person';
+  /**
+   * Why no reply will go out by itself. `reply_limit_reached` is sent once, when
+   * automatic replies stop at the project's `ai_reply_limit`. New reasons may be added.
+   */
+  reason: 'hostile_reply' | 'not_sent' | 'no_draft' | 'reply_limit_reached' | (string & {});
+  /** The inbound message. */
+  message_id: string;
+  draft_id: string | null;
+}
+
+export type DraftStatusChangedEvent = WebhookEvent<'draft.status_changed', DraftStatusChangedPayload>;
+
+export type ConversationStatusChangedEvent = WebhookEvent<
+  'conversation.status_changed',
+  ConversationStatusChangedPayload
+>;

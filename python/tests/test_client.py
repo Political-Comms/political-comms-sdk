@@ -1672,3 +1672,55 @@ class TestSurveyProjects:
         ]
         client, _ = self.capture({"project_id": "proj_1", "type": "survey", "message_text": None, "questions": questions})
         assert client.get_project("proj_1")["data"]["questions"] == questions
+
+
+class TestDraftsAndGenerations:
+    def _client(self):
+        seen = []
+
+        def handler(request):
+            seen.append(request)
+            return ok_response({})
+
+        return make_client(handler), seen
+
+    def test_reads(self):
+        client, seen = self._client()
+        client.list_drafts(status="pending", limit=10, cursor="c_1")
+        client.get_draft("d_1")
+        client.get_project_report("p_1", sections="variants")
+        assert [str(r.url).split("/v1")[1] for r in seen] == [
+            "/drafts?status=pending&limit=10&cursor=c_1",
+            "/drafts/d_1",
+            "/projects/p_1/report?sections=variants",
+        ]
+
+    def test_writes_send_an_idempotency_key(self):
+        client, seen = self._client()
+        client.submit_draft("c_1", "Hi", model="ours")
+        client.approve_draft(
+            "d_1", updated_at="2026-12-26T15:04:09.000Z", idempotency_key="approve-d_1-0000000000"
+        )
+        client.approve_draft("d_2", updated_at="2026-12-26T15:04:09.000Z", text="Hello")
+        client.reject_draft("d_3")
+        client.create_generation("report_summary", project_id="p_1")
+        assert json.loads(seen[0].content) == {"conversation_id": "c_1", "text": "Hi", "model": "ours"}
+        assert json.loads(seen[1].content) == {"updated_at": "2026-12-26T15:04:09.000Z"}
+        assert seen[1].headers["Idempotency-Key"] == "approve-d_1-0000000000"
+        assert json.loads(seen[2].content) == {
+            "updated_at": "2026-12-26T15:04:09.000Z",
+            "text": "Hello",
+        }
+        assert str(seen[3].url).endswith("/drafts/d_3/reject")
+        assert json.loads(seen[4].content) == {"kind": "report_summary", "project_id": "p_1"}
+        assert UUID_RE.match(seen[4].headers["Idempotency-Key"])
+
+    def test_ab_create_and_clearing_variants(self):
+        client, seen = self._client()
+        variants = [{"message_text": "A"}, {"message_text": "B"}]
+        client.create_project("o", "n", phone_number_ids=["p"], variants=variants, ai_responses_enabled=True)
+        client.update_project("proj_1", clear_variants=True)
+        body = json.loads(seen[0].content)
+        assert body["variants"] == variants and body["ai_responses_enabled"] is True
+        assert "message_text" not in body
+        assert json.loads(seen[1].content) == {"variants": None}

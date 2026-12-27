@@ -28,6 +28,8 @@ projects list                    List projects
 projects get <id>                Show one project
 projects stats <id>              Show delivery and engagement stats
 projects survey-results <id>     Show survey results (survey projects only)
+projects report <id>             Reply insights and A/B test figures
+                                 (--sections insights,variants)
 projects recipients <id>         List who a project sent to (--status, --search, --tag-id)
 projects send-check <id>         Advisory warnings and send-time hint (--send-at, --timezone)
 projects create                  Create a project (--contact-list-id and/or
@@ -36,7 +38,11 @@ projects create                  Create a project (--contact-list-id and/or
                                  christmas_day,black_friday; follow-ups with
                                  --follow-up, --stop-on-reply, --stop-on-click,
                                  --send-time, --timezone; a survey with
-                                 --type survey --questions-file)
+                                 --type survey --questions-file; an A/B test
+                                 with --variant, repeatable; AI replies with
+                                 --ai-responses, --ai-auto-send,
+                                 --ai-reply-limit, --ai-disclosure, --goal,
+                                 --context)
 projects test <id>               Send a test message (--phone, repeatable)
 projects schedule <id>           Schedule a send (--send-at, --timezone)
 projects unschedule <id>         Remove a schedule
@@ -75,6 +81,18 @@ conversations list               List conversations with an inbound message
 conversations get <id>           Show one conversation
 conversations messages <id>      List messages in a conversation
 conversations reply <id>         Send a real reply (--text and/or --media-id, one required)
+drafts list                      AI replies, newest first (--status, --project,
+                                 --conversation, --limit, --cursor)
+drafts get <id>                  Show one draft and its record
+drafts submit                    Submit a reply your own AI wrote (--conversation,
+                                 --text); nothing is sent until approved
+drafts approve <id>              Approve and SEND a real, charged text
+                                 (--updated-at <the value you read with the
+                                 draft>; [--text] replaces the wording)
+drafts reject <id>               Dismiss a draft
+generate broadcast               Write broadcast texts (--goal, --protocol);
+                                 charged one AI reply, nothing is sent
+generate report-summary          Summarize a sent project (--project); free
 media list                       List media files
 media get <id>                   Show one media file
 media delete <id>                Delete an unused media file
@@ -100,7 +118,11 @@ The `email` commands are read-only by design.
 The rest of the write side of the email API (importing a CSV, scheduling campaigns,
 saving templates) is multi-step and belongs in a script against the SDK rather
 than in flag-per-field shell invocations. Paid and human-driven workflows
-(AI drafting, result exports) run in the dashboard.
+(AI email drafting, result exports) run in the dashboard.
+
+Message text with a public link shortener (such as bit.ly) or a link to a numeric
+IP address is refused with a 400. Your own tracking links and other links are not
+affected.
 
 Template HTML is printed only with `--json`. Without it the commands report the
 body size, so a multi-megabyte email never floods the terminal.

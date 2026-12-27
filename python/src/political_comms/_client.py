@@ -706,6 +706,13 @@ class PoliticalCommsClient:
         sequence_send_time: Optional[str] = None,
         questions: Optional[Sequence[JsonDict]] = None,
         ai_survey_analysis_enabled: Optional[bool] = None,
+        variants: Optional[Sequence[JsonDict]] = None,
+        ai_responses_enabled: Optional[bool] = None,
+        ai_auto_send: Optional[bool] = None,
+        ai_reply_limit: Optional[int] = None,
+        ai_disclosure_enabled: Optional[bool] = None,
+        goal: Optional[str] = None,
+        additional_context: Optional[str] = None,
         idempotency_key: Optional[str] = None,
     ) -> JsonDict:
         """POST /projects
@@ -717,6 +724,18 @@ class PoliticalCommsClient:
         ``onboardingUrl``. Returns ``409 SENDING_PAUSED`` if sending is
         paused for the organization or platform-wide; the error's
         ``body["details"]["scope"]`` is ``"organization"`` or ``"platform"``.
+
+        Message text with a public link shortener (such as bit.ly) or a link
+        to a numeric IP address is refused with a 400.
+
+        A broadcast can send ``variants`` in place of ``message_text``: an A/B
+        test of 2 to 5 dicts (``message_text``; optional ``label``,
+        ``media_ids``, ``weight_percent`` on every version adding to 100, or on
+        none). ``ai_responses_enabled`` has AI write a reply to each person who
+        texts back, for approval (see :meth:`list_drafts`; each is charged);
+        ``ai_auto_send`` with ``ai_reply_limit`` sends them without approval.
+        ``ai_disclosure_enabled``, ``goal`` and ``additional_context`` shape
+        those replies. Everything is off unless you turn it on.
 
         ``type`` is ``"broadcast"`` (default), ``"survey"``, or ``"triggered"``.
         ``phone_number_ids`` is required for every type, and ``protocol`` and
@@ -824,6 +843,13 @@ class PoliticalCommsClient:
             "toll_free_verification_id": toll_free_verification_id,
             "scheduled_timezone": scheduled_timezone,
             "sequence_send_time": sequence_send_time,
+            "variants": variants,
+            "ai_responses_enabled": ai_responses_enabled,
+            "ai_auto_send": ai_auto_send,
+            "ai_reply_limit": ai_reply_limit,
+            "ai_disclosure_enabled": ai_disclosure_enabled,
+            "goal": goal,
+            "additional_context": additional_context,
         }
         if type == "survey":
             _refuse(message_args, "A survey sends questions, not a message")
@@ -834,8 +860,10 @@ class PoliticalCommsClient:
                 {"questions": questions, "ai_survey_analysis_enabled": ai_survey_analysis_enabled},
                 'Only a survey (type="survey") takes questions',
             )
-            if protocol is None or message_text is None:
-                raise ValueError("A broadcast or triggered project needs protocol and message_text")
+            if (variants is None or type == "triggered") and (protocol is None or message_text is None):
+                raise ValueError(
+                    "A broadcast or triggered project needs protocol and message_text (a broadcast may send variants)"
+                )
         if phone_number_ids is None:
             raise ValueError("create_project needs phone_number_ids")
         body = _compact(
@@ -870,6 +898,13 @@ class PoliticalCommsClient:
                 "sequence_send_time": sequence_send_time,
                 "questions": list(questions) if questions is not None else None,
                 "ai_survey_analysis_enabled": ai_survey_analysis_enabled,
+                "variants": list(variants) if variants is not None else None,
+                "ai_responses_enabled": ai_responses_enabled,
+                "ai_auto_send": ai_auto_send,
+                "ai_reply_limit": ai_reply_limit,
+                "ai_disclosure_enabled": ai_disclosure_enabled,
+                "goal": goal,
+                "additional_context": additional_context,
             }
         )
         return self._request("POST", "/projects", body=body, idempotency_key=idempotency_key)
@@ -939,6 +974,14 @@ class PoliticalCommsClient:
         sequence_send_time: Optional[str] = None,
         questions: Optional[Sequence[JsonDict]] = None,
         ai_survey_analysis_enabled: Optional[bool] = None,
+        variants: Optional[Sequence[JsonDict]] = None,
+        clear_variants: bool = False,
+        ai_responses_enabled: Optional[bool] = None,
+        ai_auto_send: Optional[bool] = None,
+        ai_reply_limit: Optional[int] = None,
+        ai_disclosure_enabled: Optional[bool] = None,
+        goal: Optional[str] = None,
+        additional_context: Optional[str] = None,
         idempotency_key: Optional[str] = None,
     ) -> JsonDict:
         """PATCH /projects/{id}
@@ -986,6 +1029,13 @@ class PoliticalCommsClient:
         ``skip_days`` replaces the skipped days (see ``create_project``);
         ``skip_days=[]`` turns them off.
 
+        Broadcast only: ``variants`` replaces every version and
+        ``clear_variants=True`` goes back to one message (sends ``null``); they
+        are locked once the project has started sending (409). An AI field left
+        out keeps its value, and a request with only ``ai_auto_send`` or
+        ``ai_reply_limit`` is applied in any status, without a new test. A
+        public link shortener or numeric IP address link is a 400.
+
         Survey projects take ``name``, the phone number, list, tag, and link
         tracking fields, ``ai_survey_analysis_enabled``, and ``questions``,
         which replaces the whole set (see ``create_project``); the channel and
@@ -1009,6 +1059,14 @@ class PoliticalCommsClient:
                     "clear_follow_ups": clear_follow_ups or None,
                     "scheduled_timezone": scheduled_timezone,
                     "sequence_send_time": sequence_send_time,
+                    "variants": variants,
+                    "clear_variants": clear_variants or None,
+                    "ai_responses_enabled": ai_responses_enabled,
+                    "ai_auto_send": ai_auto_send,
+                    "ai_reply_limit": ai_reply_limit,
+                    "ai_disclosure_enabled": ai_disclosure_enabled,
+                    "goal": goal,
+                    "additional_context": additional_context,
                 },
                 "A survey update cannot carry a message's fields",
             )
@@ -1042,8 +1100,19 @@ class PoliticalCommsClient:
                 "sequence_send_time": sequence_send_time,
                 "questions": list(questions) if questions is not None else None,
                 "ai_survey_analysis_enabled": ai_survey_analysis_enabled,
+                "variants": list(variants) if variants is not None else None,
+                "ai_responses_enabled": ai_responses_enabled,
+                "ai_auto_send": ai_auto_send,
+                "ai_reply_limit": ai_reply_limit,
+                "ai_disclosure_enabled": ai_disclosure_enabled,
+                "goal": goal,
+                "additional_context": additional_context,
             }
         )
+        if clear_variants:
+            if variants is not None:
+                raise ValueError("Pass variants or clear_variants, not both")
+            body["variants"] = None
         if clear_follow_ups:
             if follow_ups is not None:
                 raise ValueError("Pass follow_ups or clear_follow_ups, not both")
@@ -1133,6 +1202,15 @@ class PoliticalCommsClient:
             },
         )
 
+    def get_project_report(self, id: str, *, sections: Optional[str] = None) -> JsonDict:
+        """GET /projects/{id}/report
+
+        ``insights`` (reactions and issues in the replies) and ``variants``
+        (figures per version of an A/B test; None with one message).
+        ``sections`` is a comma-separated subset; the default is both.
+        """
+        return self._request("GET", f"/projects/{id}/report", query={"sections": sections})
+
     def get_project_send_check(
         self,
         id: str,
@@ -1142,8 +1220,8 @@ class PoliticalCommsClient:
     ) -> JsonDict:
         """GET /projects/{id}/send-check
 
-        Advisory check before a send: ``warnings`` (each ``code``, ``message``
-        and ``fix``) and ``send_time_hint`` (``{"message": ...}`` or None).
+        Advisory check before a send: ``warnings`` (each ``code``, ``severity``
+        of ``high``, ``medium`` or ``low``, ``message`` and ``fix``) and ``send_time_hint`` (``{"message": ...}`` or None).
         Warnings never block a send. ``at`` is an ISO 8601 time with offset
         (default now); ``timezone`` is one of the schedule time zones
         (``America/New_York``, ``America/Chicago``, ``America/Denver``,
@@ -1171,6 +1249,10 @@ class PoliticalCommsClient:
         fallback chain (inline fallback, then org default, then standard default, then empty)
         for any tag not present. Omitting ``merge_values`` keeps the old behavior of sampling
         a contact from the project's lists.
+
+        On an A/B test one message per variant is sent to each number and each
+        is charged; each ``data["test_messages"]`` entry then lists them under
+        ``test_messages`` (``variant``, ``message_id``).
 
         Numbers that have opted out are not sent or charged and are listed in
         ``data["opted_out"]`` as ``{"phone": masked, "message": why}``. Raises a 409
@@ -1440,6 +1522,7 @@ class PoliticalCommsClient:
         safe to retry the same call. Returns ``409 SENDING_PAUSED`` if
         sending is paused for the organization or platform-wide; the error's
         ``body["details"]["scope"]`` is ``"organization"`` or ``"platform"``.
+        A public link shortener or numeric IP address link in ``text`` is a 400.
         """
         body: JsonDict = {"text": text}
         if media_ids:
@@ -1450,6 +1533,140 @@ class PoliticalCommsClient:
             body=body,
             idempotency_key=idempotency_key,
         )
+
+    # -- drafts and generations ----------------------------------------------
+
+    def list_drafts(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        project_id: Optional[str] = None,
+        conversation_id: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /drafts
+
+        AI replies, newest first. ``status`` is ``"pending"``, ``"approved"``,
+        ``"sent"`` or ``"rejected"``. Keyset paginated: the page is
+        ``result["data"]["data"]``; pass ``next_cursor`` back as ``cursor``
+        until it is None.
+        """
+        return self._request(
+            "GET",
+            "/drafts",
+            query={
+                "organization_id": organization_id,
+                "project_id": project_id,
+                "conversation_id": conversation_id,
+                "status": status,
+                "limit": limit,
+                "cursor": cursor,
+            },
+        )
+
+    def get_draft(self, id: str) -> JsonDict:
+        """GET /drafts/{id}. ``audit`` is the record of an approved reply."""
+        return self._request("GET", f"/drafts/{id}")
+
+    def submit_draft(
+        self,
+        conversation_id: str,
+        text: str,
+        *,
+        in_reply_to_message_id: Optional[str] = None,
+        model: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /drafts
+
+        Submits a reply your own AI wrote. It waits as the conversation's
+        pending draft and is not sent until approved. ``text`` is one plain
+        message of 160 characters or fewer. Raises a 409
+        ``DRAFT_ALREADY_PENDING`` or a 400 ``DRAFT_REFUSED``
+        (``body["details"]["reason"]``).
+
+        A key without ``public:read`` gets the draft with
+        ``in_reply_to.text`` and ``audit`` set to None.
+        """
+        body = _compact(
+            {
+                "conversation_id": conversation_id,
+                "text": text,
+                "in_reply_to_message_id": in_reply_to_message_id,
+                "model": model,
+            }
+        )
+        return self._request("POST", "/drafts", body=body, idempotency_key=idempotency_key)
+
+    def approve_draft(
+        self,
+        id: str,
+        *,
+        updated_at: str,
+        text: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /drafts/{id}/approve
+
+        SENDS a real text and charges for it. ``text`` replaces the wording. A
+        draft is sent once: a second approval raises 409 ``DRAFT_NOT_PENDING``.
+
+        A pending draft is rewritten in place when the person texts again, so
+        ``updated_at`` is the value you read with the wording you approve: a
+        draft that changed since raises 409 ``DRAFT_CHANGED`` and nothing is sent.
+
+        A key without ``public:read`` gets the draft with
+        ``in_reply_to.text`` and ``audit`` set to None.
+        """
+        body = {"updated_at": updated_at}
+        if text is not None:
+            body["text"] = text
+        return self._request(
+            "POST", f"/drafts/{id}/approve", body=body, idempotency_key=idempotency_key
+        )
+
+    def reject_draft(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """POST /drafts/{id}/reject
+
+        The draft is never sent. A key without ``public:read`` gets it with
+        ``in_reply_to.text`` and ``audit`` set to None.
+        """
+        return self._request("POST", f"/drafts/{id}/reject", idempotency_key=idempotency_key)
+
+    def create_generation(
+        self,
+        kind: str,
+        *,
+        goal: Optional[str] = None,
+        protocol: Optional[str] = None,
+        context: Optional[str] = None,
+        max_segments: Optional[int] = None,
+        project_id: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /generations
+
+        Nothing is stored or sent. ``kind="broadcast"`` (``goal`` and
+        ``protocol`` required) writes one to three texts and is charged one AI
+        reply, once per idempotency key, so retry a 502 with the same
+        ``idempotency_key``. ``kind="report_summary"`` (``project_id``) is
+        free. Limited to 10 requests a minute per key.
+        """
+        body = _compact(
+            {
+                "kind": kind,
+                "goal": goal,
+                "protocol": protocol,
+                "context": context,
+                "max_segments": max_segments,
+                "project_id": project_id,
+                "organization_id": organization_id,
+            }
+        )
+        return self._request("POST", "/generations", body=body, idempotency_key=idempotency_key)
 
     # -- analytics and billing -------------------------------------------------------
 

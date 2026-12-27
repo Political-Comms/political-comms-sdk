@@ -1,5 +1,13 @@
 import { PoliticalCommsError } from './error';
 import type {
+  ApproveDraftRequest,
+  CreateGenerationRequest,
+  Draft,
+  GenerationResult,
+  GetProjectReportQuery,
+  ListDraftsQuery,
+  ProjectReport,
+  SubmitDraftRequest,
   AddEmailCampaignRecipientRequest,
   AddProjectRecipientRequest,
   AddRecipientResponse,
@@ -576,7 +584,9 @@ export class PoliticalCommsClient {
    * Throws a 409 `LIST_ANALYSIS_IN_PROGRESS` while a contact list on the
    * project is being analyzed; wait for `analysis.status` `complete`. A 409
    * `LIST_ARCHIVED` names a list whose contacts were removed 12 months after
-   * upload; choose another list or upload the file again.
+   * upload; choose another list or upload the file again. Message text with a
+   * public link shortener or a numeric IP address link is a 400; `updateProject`
+   * refuses it too.
    */
   createProject(
     body: CreateProjectRequest,
@@ -655,6 +665,21 @@ export class PoliticalCommsClient {
       'GET',
       `/projects/${encodeURIComponent(id)}/survey-results`,
       undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /** GET /projects/{id}/report. Reply insights and A/B test figures beyond `getProjectStats`. */
+  getProjectReport(
+    id: string,
+    query: GetProjectReportQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<ProjectReport>> {
+    return this.request(
+      'GET',
+      `/projects/${encodeURIComponent(id)}/report`,
+      { sections: query.sections },
       undefined,
       options,
     );
@@ -909,6 +934,7 @@ export class PoliticalCommsClient {
    * charged, so it is safe to retry the same call. Returns
    * `409 SENDING_PAUSED` if sending is paused for the organization or
    * platform-wide; `error.body.details.scope` is `'organization' | 'platform'`.
+   * A public link shortener or numeric IP address link in `text` is a 400.
    */
   replyToConversation(
     id: string,
@@ -922,6 +948,79 @@ export class PoliticalCommsClient {
       body,
       options,
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Drafts and generations
+  // -------------------------------------------------------------------------
+
+  /** GET /drafts. AI replies, newest first. Keyset paginated: page until `next_cursor` is null. */
+  listDrafts(
+    query: ListDraftsQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Draft>>> {
+    return this.request(
+      'GET',
+      '/drafts',
+      {
+        organization_id: query.organization_id,
+        project_id: query.project_id,
+        conversation_id: query.conversation_id,
+        status: query.status,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /** GET /drafts/{id} */
+  getDraft(id: string, options?: RequestOptions): Promise<ApiResponse<Draft>> {
+    return this.request('GET', `/drafts/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * POST /drafts. Submits a reply your own AI wrote; it waits as the
+   * conversation's pending draft and is not sent until approved. Throws a 409
+   * `DRAFT_ALREADY_PENDING` (`details.draft_id`) or a 400 `DRAFT_REFUSED`
+   * (`details.reason`).
+   */
+  submitDraft(body: SubmitDraftRequest, options?: RequestOptions): Promise<ApiResponse<Draft>> {
+    return this.request('POST', '/drafts', undefined, body, options);
+  }
+
+  /**
+   * POST /drafts/{id}/approve. SENDS a real text and charges for it. A draft is
+   * sent once: a second approval throws a 409 `DRAFT_NOT_PENDING`. A pending
+   * draft is rewritten in place when the person texts again, so pass the
+   * `updated_at` you read: a draft that changed since throws a 409
+   * `DRAFT_CHANGED` and nothing is sent.
+   */
+  approveDraft(
+    id: string,
+    body: ApproveDraftRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<Draft>> {
+    return this.request('POST', `/drafts/${encodeURIComponent(id)}/approve`, undefined, body, options);
+  }
+
+  /** POST /drafts/{id}/reject. The draft is never sent. */
+  rejectDraft(id: string, options?: RequestOptions): Promise<ApiResponse<Draft>> {
+    return this.request('POST', `/drafts/${encodeURIComponent(id)}/reject`, undefined, undefined, options);
+  }
+
+  /**
+   * POST /generations. Writes broadcast texts (charged one AI reply, once per
+   * idempotency key) or a report summary (free). Nothing is stored or sent.
+   * Limited to 10 requests a minute per key. Retry a 502 with the same
+   * `idempotencyKey` so it is not charged twice.
+   */
+  createGeneration(
+    body: CreateGenerationRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<GenerationResult>> {
+    return this.request('POST', '/generations', undefined, body, options);
   }
 
   // -------------------------------------------------------------------------

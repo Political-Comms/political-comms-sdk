@@ -400,11 +400,61 @@ const { data: page } = await client.listConversations({ updated_since: lastSeenA
 for (const conversation of page.data) console.log(conversation.conversation_id, conversation.status);
 ```
 
+## AI replies, A/B tests, and generated text
+
+A broadcast can test 2 to 5 versions of its message (`variants`), and have AI write a reply
+to each person who texts back (`ai_responses_enabled`). Replies wait as drafts until approved,
+unless you turn on `ai_auto_send` with `ai_reply_limit`. Everything is off unless you turn it on.
+
+```ts
+await client.createProject({
+  organization_id: 'org_123',
+  name: 'Early vote',
+  campaign_id: 'camp_123',
+  brand_id: 'brand_123',
+  phone_number_ids: ['pn_123'],
+  contact_list_ids: ['cl_123'],
+  protocol: 'sms',
+  variants: [{ message_text: 'Early voting starts Monday.' }, { message_text: 'Vote early, starting Monday.' }],
+  ai_responses_enabled: true,
+  goal: 'Get a plan to vote',
+});
+
+const { data: page } = await client.listDrafts({ status: 'pending' });
+for (const draft of page.data) {
+  // Sends a real, charged text; rejectDraft dismisses it. updated_at says which wording you read:
+  // a draft rewritten since then is a 409 DRAFT_CHANGED and nothing is sent.
+  await client.approveDraft(draft.draft_id, { updated_at: draft.updated_at });
+}
+
+// Or queue a reply your own AI wrote for approval.
+await client.submitDraft({ conversation_id: 'conv_123', text: 'Polls are open 7 to 8.', model: 'our-assistant' });
+
+// Text written on request; nothing is stored or sent.
+const { data: written } = await client.createGeneration({
+  kind: 'broadcast',
+  goal: 'Get supporters to vote early',
+  protocol: 'sms',
+});
+
+const { data: report } = await client.getProjectReport('proj_123'); // reply insights and per-version figures
+```
+
+`submitDraft`, `approveDraft` and `rejectDraft` return the draft. A key without `public:read` gets it with
+`in_reply_to.text` and `audit` set to `null`.
+
+The `draft.status_changed` and `conversation.status_changed` webhook events (switched on per
+endpoint) say when a draft is waiting, rewritten, sent or rejected, and when a reply needs a person. They
+carry ids and statuses only; `DraftStatusChangedEvent` and `ConversationStatusChangedEvent` type them.
+
+Message text with a public link shortener (such as bit.ly) or a link to a numeric IP address is
+refused with a 400. Your own tracking links and other links are not affected.
+
 ## Email
 
 The `/v1/email` surface is wrapped in full: sending domains, sender identities,
 suppressions, templates, and campaigns. Paid
-and human-driven workflows (AI drafting, result exports) run in the dashboard.
+and human-driven workflows (AI email drafting, result exports) run in the dashboard.
 **Write methods need the email entitlement on the organization and return
 `403 ENTITLEMENT_REQUIRED` without it. Reads are open.**
 

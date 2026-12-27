@@ -60,6 +60,17 @@ function makeClient(overrides: Partial<Record<keyof CliClient, unknown>> = {}): 
         send_time_hint: { message: 'Tuesday afternoon works best.' },
       }),
     ),
+    getProjectReport: vi.fn(() => ok({ project_id: 'proj_1', variants: null })),
+    listDrafts: vi.fn(() =>
+      ok({ data: [{ draft_id: 'd_1', status: 'pending', origin: 'platform', text: 'Polls close at 8.' }], has_more: true, next_cursor: 'c_2' }),
+    ),
+    getDraft: vi.fn(() => ok({ draft_id: 'd_1', status: 'pending' })),
+    submitDraft: vi.fn(() => ok({ draft_id: 'd_2', status: 'pending' })),
+    approveDraft: vi.fn(() => ok({ draft_id: 'd_1', status: 'sent', message_id: 'msg_9' })),
+    rejectDraft: vi.fn(() => ok({ draft_id: 'd_1', status: 'rejected' })),
+    createGeneration: vi.fn(() =>
+      ok({ kind: 'broadcast', variants: [{ message_text: 'Vote early.', segments: 1, warnings: [] }] }),
+    ),
     createProject: vi.fn(() => ok({ project_id: 'proj_9', status: 'draft' })),
     testProject: vi.fn(() => ok({ project_id: 'proj_1', tests_sent: 1 })),
     scheduleProject: vi.fn(() => ok({ id: 'proj_1', status: 'scheduled', scheduled_at: '2026-11-03T09:00:00' })),
@@ -1380,5 +1391,76 @@ describe('projects create with follow-ups', () => {
     const { io, err } = makeIO();
     expect(await main([...setup, '--follow-up', '2w=Hi', '--stop-on-click'], deps(client, io))).toBe(2);
     expect(err.join('\n')).toContain('<N>d=<text> or <N>h=<text>');
+  });
+});
+
+describe('drafts, generate, and projects report', () => {
+  async function run(argv: string[]) {
+    const client = makeClient();
+    const { io, out, err } = makeIO();
+    const code = await main(argv, { createClient: () => client, io });
+    return { client, code, out, err };
+  }
+
+  it('lists drafts with filters and names the next cursor', async () => {
+    const { client, code, out } = await run(['drafts', 'list', '--status', 'pending', '--limit', '5']);
+    expect(code).toBe(0);
+    expect(client.listDrafts).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending', limit: 5 }));
+    expect(out.join('\n')).toContain('--cursor c_2');
+  });
+
+  it('submits, approves with new wording, and rejects', async () => {
+    const submit = await run(['drafts', 'submit', '--conversation', 'c_1', '--text', 'Hi', '--model', 'ours']);
+    expect(submit.client.submitDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ conversation_id: 'c_1', text: 'Hi', model: 'ours' }),
+    );
+    const approve = await run(['drafts', 'approve', 'd_1', '--updated-at', '2026-12-26T15:04:09.000Z', '--text', 'Hello']);
+    expect(approve.client.approveDraft).toHaveBeenCalledWith('d_1', { updated_at: '2026-12-26T15:04:09.000Z', text: 'Hello' });
+    expect(approve.out.join('\n')).toContain('msg_9');
+    const blind = await run(['drafts', 'approve', 'd_1']);
+    expect(blind.code).toBe(2);
+    expect(blind.client.approveDraft).not.toHaveBeenCalled();
+    const reject = await run(['drafts', 'reject', 'd_1']);
+    expect(reject.client.rejectDraft).toHaveBeenCalledWith('d_1');
+  });
+
+  it('writes broadcast texts, and refuses a missing goal', async () => {
+    const written = await run(['generate', 'broadcast', '--goal', 'Vote early', '--protocol', 'sms']);
+    expect(written.out.join('\n')).toContain('Vote early.');
+    const missing = await run(['generate', 'broadcast', '--protocol', 'sms']);
+    expect(missing.code).toBe(2);
+    expect(missing.client.createGeneration).not.toHaveBeenCalled();
+  });
+
+  it('counts one test message per A/B version', async () => {
+    const client = makeClient({
+      testProject: vi.fn(() =>
+        ok({ test_messages: [{ test_messages: [{ variant: 'A', message_id: 'm1' }, { variant: 'B', message_id: 'm2' }] }] }),
+      ),
+    });
+    const { io, out } = makeIO();
+    await main(['projects', 'test', 'proj_1', '--phone', '+12025550141'], { createClient: () => client, io });
+    expect(out.join('\n')).toContain('Queued 2 test message(s)');
+  });
+
+  it('reads the report sections asked for', async () => {
+    const { client, code } = await run(['projects', 'report', 'proj_1', '--sections', 'variants']);
+    expect(code).toBe(0);
+    expect(client.getProjectReport).toHaveBeenCalledWith('proj_1', { sections: 'variants' });
+  });
+
+  it('creates an A/B test with AI replies and no --body', async () => {
+    const { client, code } = await run([
+      'projects', 'create', '--name', 'n', '--organization-id', 'o', '--protocol', 'sms', '--phone-number-id', 'p',
+      '--contact-list-id', 'l', '--variant', 'A', '--variant', 'B', '--ai-responses', '--ai-reply-limit', '3',
+    ]);
+    expect(code).toBe(0);
+    expect(client.createProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        variants: [{ message_text: 'A' }, { message_text: 'B' }],
+        ai_responses_enabled: true,
+        ai_reply_limit: 3,
+      }),
+    );
   });
 });

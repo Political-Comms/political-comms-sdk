@@ -37,7 +37,7 @@ staging API); it defaults to `https://api.politicalcomms.com/v1`.
 
 ## Tools
 
-22 tools: one read tool per resource, one write tool where the resource can change, and two docs tools.
+25 tools: one read tool per resource, one write tool where the resource can change, and two docs tools.
 
 A read tool lists. Give it an `id` to read one record, or a `view` for anything else.
 
@@ -47,7 +47,7 @@ A read tool lists. Give it an `id` to read one record, or a `view` for anything 
 | `read_campaigns` | `throughput`: a 10DLC campaign's T-Mobile daily cap, use today, and AT&T per-minute rates. |
 | `read_contact_lists` | `list` (`channel` is `text`, the default, `email`, or `all`), `detail` (import progress, analysis, `downloads` URLs, and the `error` of a failed import side), `download` (CSV text, `type` original or analyzed, truncated at 100,000 characters). |
 | `read_tags` | Lists the contact tags of one organization: manual tags with a member count, activity tags (`donated`, `clicked`, `responded`, `sent`, optionally within N days), and each tag's `live_triggers`. |
-| `read_projects` | `list`, `detail`, `stats`, `survey_results` (409 `NOT_A_SURVEY` for other projects), `throughput` (carrier-limit estimate), `recipients` (filter by status, phone prefix, or tag; paginated), `send_check` (advisory warnings and a send-time hint; never blocks a send). |
+| `read_projects` | `list`, `detail`, `stats`, `survey_results` (409 `NOT_A_SURVEY` for other projects), `throughput` (carrier-limit estimate), `recipients` (filter by status, phone prefix, or tag; paginated), `report` (reply reactions and issues, and A/B test figures), `send_check` (advisory warnings and a send-time hint; never blocks a send). |
 | `read_message_stats` | Aggregate message stats for a date range. |
 | `read_conversations` | `list` (threads with at least one inbound message), `detail`, `messages`. |
 | `read_email_campaigns` | `list`, `detail` (with `blocked`: why it will not schedule), `stats` (report tiles and per-link clicks). |
@@ -57,6 +57,7 @@ A read tool lists. Give it an `id` to read one record, or a `view` for anything 
 | `read_email_suppressions` | Lists suppressed addresses at org, identity, or list scope. |
 | `read_billing` | `usage`: billing usage for a date range. |
 | `read_webhook_endpoints` | `list`, `detail`: endpoints with delivery health. The signing secret is never returned. |
+| `read_drafts` | `list` (AI replies, filtered by status, project, or conversation), `detail` (with the record of an approved reply). |
 
 A write tool takes a required `action`, that action's own fields, and `confirm: true`. Without `confirm: true` nothing runs, and the answer says what the action does and whether it charges. For `write_projects` `schedule` the answer also quotes the project's cost estimate when the API has one.
 
@@ -66,7 +67,7 @@ A write tool takes a required `action`, that action's own fields, and `confirm: 
 | `write_tags` | `create` | Create a manual tag by `name`, or an activity tag by `activity_event` and optional `within_days`. | No |
 | | `update` | Rename a manual tag. | No |
 | | `add_contacts` | Put a manual tag, named by `name` or by `id`, on `identifiers` (phone numbers or email addresses) or on everyone on a `contact_list_id`. A list is tagged in the background: the result is `queued: true` and a `job_id` with no counts, and the outcome shows as the tag's `member_count`. `fire_triggers` (default true for `identifiers`, false for a list) says whether newly tagged contacts enter the tag's live triggers, which messages them. | Only for messages that live triggers send |
-| `write_projects` | `create` | Create a draft broadcast, survey (`type: survey`), or triggered project (`type: triggered`). Recipients are `contact_list_ids` plus contacts carrying ANY `tag_ids` tag; `require_tag_ids` keeps only contacts carrying ALL of its tags; `suppression_tag_ids` leaves tagged contacts out. `skip_days` lists days the project does not send on. | No |
+| `write_projects` | `create` | Create a draft broadcast (with `variants` for an A/B test, `ai_responses_enabled` for AI replies), survey (`type: survey`), or triggered project (`type: triggered`). Public link shorteners and numeric IP address links are refused (also in replies and drafts). Recipients are `contact_list_ids` plus contacts carrying ANY `tag_ids` tag; `require_tag_ids` keeps only contacts carrying ALL of its tags; `suppression_tag_ids` leaves tagged contacts out. `skip_days` lists days the project does not send on. | No |
 | | `copy` | Copy a project into a new draft (drops lists, schedule, and stats). | No |
 | | `test` | Send real test messages to explicit phone numbers. Numbers ending 555-0100 to 555-0199 are [test phone numbers](https://docs.politicalcomms.com/api-reference/testing) that never reach a phone. Opted-out numbers are skipped without charge and listed in `opted_out`; `409 CONTACT_OPTED_OUT` means every number has opted out. | Yes |
 | | `schedule` | Commit a bulk send at a date and time, or resume a paused one. | Yes |
@@ -79,6 +80,11 @@ A write tool takes a required `action`, that action's own fields, and `confirm: 
 | `write_media` | `create_contact_card` | Build a contact card (.vcf) from `phones` and a name or `organization`. Put the result's `media_id` in `media_ids` when sending. | No |
 | | `create_calendar_invite` | Build a calendar invite (.ics) from `title`, `starts_at` and `ends_at` (ISO 8601 with an offset or `Z`). | No |
 | `write_conversations` | `reply` | Send a real reply (text, one `media_ids` entry for MMS, or both) inside an existing conversation. | Yes |
+| `write_drafts` | `submit` | Store a reply you wrote as a conversation's pending draft. Sends nothing. | No |
+| | `approve` | Approve a pending draft and send it as a real text. Needs the `updated_at` read with the draft; `409 DRAFT_CHANGED` means it was rewritten since. | Yes |
+| | `reject` | Dismiss a pending draft. | No |
+| `write_generations` | `broadcast` | Write broadcast texts toward a goal. Nothing is stored or sent. | Yes, one AI reply |
+| | `report_summary` | Write a summary of a sent project. | No |
 | `write_email_campaigns` | `schedule` | Send at `scheduled_at`, or now without it; also starts a triggered campaign. | Yes |
 | | `unschedule` | Return a scheduled campaign to a draft state. | No |
 | | `pause` | Pause a scheduled, compiling, or sending campaign (`pause_reason: api`); the platform never resumes it. | No |
@@ -272,7 +278,7 @@ in `scheduled_timezone`.
 
 `write_email_campaigns` needs the email entitlement on the organization and returns
 `403 ENTITLEMENT_REQUIRED` without it; reads are open. Paid and human-driven email workflows (AI
-drafting, result exports) are dashboard features rather than tools: they cost
+email drafting, result exports) are dashboard features rather than tools: they cost
 money or need a human watching a send. Pausing and resuming a live send are tools
 (`write_email_campaigns` `pause` and `resume`); a resume that returns
 `EMAIL_CAMPAIGN_TEST_REQUIRED` needs a test send from the dashboard first. There is no inbound email or inbox

@@ -29,6 +29,7 @@ const READ_TOOLS = [
   'read_email_suppressions',
   'read_billing',
   'read_webhook_endpoints',
+  'read_drafts',
   // Public docs; no API key needed.
   'search_docs',
   'get_doc',
@@ -41,6 +42,8 @@ const WRITE_TOOLS = [
   'write_media',
   'write_conversations',
   'write_email_campaigns',
+  'write_drafts',
+  'write_generations',
 ];
 
 const dates = { start_date: '2026-12-01', end_date: '2026-12-02' };
@@ -201,6 +204,8 @@ describe('political-comms MCP server tool list', () => {
       write_projects: ['test', 'schedule', 'start', 'add_recipient'],
       write_email_campaigns: ['schedule', 'resume', 'add_recipient'],
       write_conversations: ['reply'],
+      write_drafts: ['approve'],
+      write_generations: ['broadcast'],
       write_tags: ['add_contacts'],
       write_contact_lists: ['import'],
     };
@@ -224,11 +229,23 @@ describe('political-comms MCP server tool list', () => {
     }
   });
 
+  it('sends no draft and no paid generation without confirm: true', async () => {
+    for (const [name, action, args] of [
+      ['write_drafts', 'approve', { id, updated_at: '2026-12-26T15:04:09.000Z' }],
+      ['write_generations', 'broadcast', { goal: 'Vote early', protocol: 'sms' }],
+    ] as const) {
+      const result = await client.callTool({ name, arguments: { ...args, action } });
+      expect(result.isError, name).toBe(true);
+      expect((result.content as Array<{ text: string }>)[0]!.text).toContain('do not guess an amount');
+    }
+  });
+
   it('holds each call to the fields its own action or view takes', async () => {
     const cases: Array<[string, Record<string, unknown>, string]> = [
       ['write_projects', { confirm: true }, 'needs action to be one of: create, copy, test'],
       ['write_projects', { confirm: true, action: 'toString', id }, 'needs action to be one of'],
       ['write_projects', { confirm: true, action: 'schedule', id }, 'needs scheduled_at, scheduled_timezone'],
+      ['write_drafts', { confirm: true, action: 'approve', id }, 'needs updated_at'],
       ['write_projects', { confirm: true, action: 'pause', id, phones: ['+12025550141'] }, 'does not take phones'],
       ['write_projects', { confirm: true, action: 'test', id, phones: [] }, 'phones must NOT have fewer than 1'],
       ['read_projects', { id, status: 'failed' }, 'view detail does not take status'],

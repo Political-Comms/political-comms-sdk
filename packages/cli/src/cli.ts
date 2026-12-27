@@ -5,7 +5,9 @@ import type {
   AddTagContactsResult,
   ContactListImportError,
   ContactCardPhone,
+  CreateGenerationRequest,
   CreateProjectRequest,
+  DraftStatus,
   CreateTagRequest,
   ProjectFollowUps,
   ProjectSurveyResults,
@@ -29,6 +31,13 @@ export type CliClient = Pick<
   | 'getProjectSurveyResults'
   | 'getProjectThroughput'
   | 'getProjectSendCheck'
+  | 'getProjectReport'
+  | 'listDrafts'
+  | 'getDraft'
+  | 'submitDraft'
+  | 'approveDraft'
+  | 'rejectDraft'
+  | 'createGeneration'
   | 'listProjectRecipients'
   | 'createProject'
   | 'testProject'
@@ -104,6 +113,8 @@ Commands:
                                    (--send-at, --timezone optional; warnings
                                    never block a send)
   projects stats <id>              Show delivery and engagement stats
+  projects report <id>             Reply insights and A/B test figures
+                                   (--sections insights,variants)
   projects survey-results <id>     Show survey results (survey projects only)
   projects create                  Create a project (see create flags)
   projects test <id>               Send a test message (--phone, repeatable;
@@ -151,6 +162,25 @@ Commands:
                                    (--limit, --cursor)
   conversations reply <id>         Send a real reply in a conversation
                                    (--text and/or --media-id, one required)
+  drafts list                      AI replies, newest first (--status
+                                   pending|approved|sent|rejected, --project,
+                                   --conversation, --organization-id, --limit,
+                                   --cursor)
+  drafts get <id>                  Show one draft and its record
+  drafts submit                    Submit a reply your own AI wrote; nothing is
+                                   sent until it is approved (--conversation,
+                                   --text, [--in-reply-to <message id>],
+                                   [--model <label>])
+  drafts approve <id>              Approve a draft: sends a real, charged text
+                                   (--updated-at <the value you read with the
+                                   draft>; [--text] replaces the wording). A
+                                   draft rewritten since then is not sent
+  drafts reject <id>               Dismiss a draft; it is never sent
+  generate broadcast               Write broadcast texts, charged one AI reply
+                                   (--goal, --protocol, [--context,
+                                   --max-segments, --project,
+                                   --organization-id]); nothing is sent
+  generate report-summary          Summarize a sent project (--project); free
   media list                       List media files
   media get <id>                   Show one media file
   media delete <id>                Delete an unused media file
@@ -196,7 +226,20 @@ Create flags (projects create):
                                    repeatable
   --skip-days <keys>               Comma-separated days not to send on, such as
                                    christmas_eve,christmas_day,black_friday
-  --body <text>                    Message text (required unless survey)
+  --body <text>                    Message text (required unless survey or
+                                   --variant)
+  --variant <text>                 A/B test: one version of the message,
+                                   repeatable (2 to 5), split evenly
+                                   (broadcast only)
+  --ai-responses                   AI writes a reply to each person who texts
+                                   back, for approval; each is charged
+  --ai-auto-send                   Send AI replies without approval (needs
+                                   --ai-responses and --ai-reply-limit)
+  --ai-reply-limit <n>             Most replies sent by itself per conversation
+  --ai-disclosure                  First AI reply says it is from an
+                                   automated assistant
+  --goal <text>                    What a reply should move the person toward
+  --context <text>                 Facts an AI reply may state
   --campaign-id <id>               10DLC campaign
   --brand-id <id>                  10DLC brand
   --channel <10dlc|toll-free>      Messaging channel (default 10dlc)
@@ -293,6 +336,19 @@ const PARSE_OPTIONS = {
   cursor: { type: 'string' },
   text: { type: 'string' },
   type: { type: 'string' },
+  variant: { type: 'string', multiple: true },
+  'ai-responses': { type: 'boolean' },
+  'ai-auto-send': { type: 'boolean' },
+  'ai-reply-limit': { type: 'string' },
+  'ai-disclosure': { type: 'boolean' },
+  goal: { type: 'string' },
+  context: { type: 'string' },
+  conversation: { type: 'string' },
+  'in-reply-to': { type: 'string' },
+  'updated-at': { type: 'string' },
+  model: { type: 'string' },
+  'max-segments': { type: 'string' },
+  sections: { type: 'string' },
   'first-name': { type: 'string' },
   'last-name': { type: 'string' },
   organization: { type: 'string' },
@@ -471,6 +527,12 @@ async function dispatch(client: CliClient, positionals: string[], flags: Flags, 
 
     case 'conversations':
       return conversationsCommand(client, sub, arg, flags, io);
+
+    case 'drafts':
+      return draftsCommand(client, sub, arg, flags, io);
+
+    case 'generate':
+      return generateCommand(client, sub, flags, io);
 
     case 'media': {
       requireSub(sub, ['list', 'get', 'delete', 'create-contact-card', 'create-calendar-invite'], 'media');
@@ -796,7 +858,7 @@ async function projectsCommand(
   flags: Flags,
   io: CliIO,
 ): Promise<number> {
-  requireSub(sub, ['list', 'get', 'stats', 'survey-results', 'throughput', 'send-check', 'recipients', 'create', 'test', 'schedule', 'unschedule', 'pause', 'start', 'end', 'copy'], 'projects');
+  requireSub(sub, ['list', 'get', 'stats', 'report', 'survey-results', 'throughput', 'send-check', 'recipients', 'create', 'test', 'schedule', 'unschedule', 'pause', 'start', 'end', 'copy'], 'projects');
 
   switch (sub) {
     case 'list': {
@@ -828,6 +890,14 @@ async function projectsCommand(
     case 'stats': {
       const id = requireArg(arg, 'projects stats <id>');
       const result = await client.getProjectStats(id);
+      if (flags.json) return printJson(io, result);
+      io.out(kv(result.data));
+      return 0;
+    }
+
+    case 'report': {
+      const id = requireArg(arg, 'projects report <id>');
+      const result = await client.getProjectReport(id, { sections: flags.sections });
       if (flags.json) return printJson(io, result);
       io.out(kv(result.data));
       return 0;
@@ -882,7 +952,9 @@ async function projectsCommand(
       if (flags.json) return printJson(io, result);
       const { warnings, send_time_hint } = result.data;
       if (warnings.length === 0) io.out('No warnings.');
-      for (const w of warnings) io.out(`${w.code}: ${w.message} Fix: ${w.fix}`);
+      for (const w of warnings) {
+        io.out(`${w.severity ? `[${w.severity}] ` : ''}${w.code}: ${w.message} Fix: ${w.fix}`);
+      }
       if (send_time_hint) io.out(`Timing: ${send_time_hint.message}`);
       return 0;
     }
@@ -903,7 +975,9 @@ async function projectsCommand(
         test_contacts: phones.map((phone) => (mergeValues ? { phone, merge_values: mergeValues } : { phone })),
       });
       if (flags.json) return printJson(io, result);
-      const queued = result.data?.test_messages?.length ?? phones.length;
+      // An A/B test sends, and charges, one message per version to each number.
+      const sent = result.data?.test_messages;
+      const queued = sent?.reduce((n, m) => n + (m.test_messages?.length ?? 1), 0) ?? phones.length;
       io.out(`Queued ${queued} test message(s) for project ${id}.`);
       for (const skipped of result.data?.opted_out ?? []) {
         io.out(`Not sent to ${skipped.phone}: ${skipped.message}`);
@@ -1003,7 +1077,8 @@ function refuseFlags(flags: Flags, names: Array<keyof Flags>, why: string): void
 const SURVEY_FLAGS: Array<keyof Flags> = ['questions-file'];
 const MESSAGE_FLAGS: Array<keyof Flags> = [
   'protocol', 'body', 'media-id', 'brand-id', 'toll-free-verification-id', 'follow-up', 'stop-on-reply',
-  'stop-on-click', 'send-time', 'timezone',
+  'stop-on-click', 'send-time', 'timezone', 'variant', 'ai-responses', 'ai-auto-send', 'ai-reply-limit',
+  'ai-disclosure', 'goal', 'context',
 ];
 
 /** The API names an unknown key in its 400, so the CLI only splits the list. */
@@ -1052,7 +1127,11 @@ function createProjectRequest(flags: Flags): CreateProjectRequest {
     };
   }
   refuseFlags(flags, SURVEY_FLAGS, 'Only a survey takes questions; add --type survey');
-  missingFlags('projects create', [...common, ['--protocol', flags.protocol], ['--body', flags.body]]);
+  missingFlags('projects create', [
+    ...common,
+    ['--protocol', flags.protocol],
+    ['--body or --variant', flags.body ?? flags.variant?.[0]],
+  ]);
   if (flags.protocol !== 'sms' && flags.protocol !== 'mms') {
     throw new UsageError('--protocol must be sms or mms');
   }
@@ -1068,6 +1147,13 @@ function createProjectRequest(flags: Flags): CreateProjectRequest {
     ...audience,
     media_ids: flags['media-id'],
     message_text: flags.body!,
+    variants: flags.variant?.map((message_text) => ({ message_text })),
+    ai_responses_enabled: flags['ai-responses'],
+    ai_auto_send: flags['ai-auto-send'],
+    ai_reply_limit: parseInteger(flags['ai-reply-limit'], '--ai-reply-limit'),
+    ai_disclosure_enabled: flags['ai-disclosure'],
+    goal: flags.goal,
+    additional_context: flags.context,
     follow_ups: followUpsRequest(flags),
     scheduled_timezone: flags.timezone === undefined ? undefined : parseTimezone(flags.timezone),
     sequence_send_time: flags['send-time'],
@@ -1387,9 +1473,119 @@ async function conversationsCommand(
   }
 }
 
+/** `approve` sends a real SMS and `generate broadcast` is charged; `submit` and `reject` send nothing. */
+async function draftsCommand(
+  client: CliClient,
+  sub: string | undefined,
+  arg: string | undefined,
+  flags: Flags,
+  io: CliIO,
+): Promise<number> {
+  requireSub(sub, ['list', 'get', 'submit', 'approve', 'reject'], 'drafts');
+
+  if (sub === 'list') {
+    const result = await client.listDrafts({
+      organization_id: flags['organization-id'],
+      project_id: flags.project,
+      conversation_id: flags.conversation,
+      status: flags.status as DraftStatus | undefined,
+      limit: parseInteger(flags.limit, '--limit'),
+      cursor: flags.cursor,
+    });
+    if (flags.json) return printJson(io, result);
+    io.out(
+      table(result.data?.data ?? [], [
+        { key: 'draft_id', header: 'ID' },
+        { key: 'status', header: 'STATUS' },
+        { key: 'origin', header: 'ORIGIN' },
+        { key: 'updated_at', header: 'UPDATED' },
+        { key: 'text', header: 'TEXT' },
+      ]),
+    );
+    if (result.data?.next_cursor) io.out(`More: --cursor ${result.data.next_cursor}`);
+    return 0;
+  }
+
+  if (sub === 'submit') {
+    const result = await client.submitDraft({
+      conversation_id: requireFlag(flags.conversation, '--conversation'),
+      text: requireFlag(flags.text, '--text'),
+      in_reply_to_message_id: flags['in-reply-to'],
+      model: flags.model,
+    });
+    if (flags.json) return printJson(io, result);
+    io.out(`Submitted draft ${str(result.data?.draft_id)}; it is not sent until approved.`);
+    return 0;
+  }
+
+  const id = requireArg(arg, `drafts ${sub} <id>`);
+  if (sub === 'get') {
+    const result = await client.getDraft(id);
+    if (flags.json) return printJson(io, result);
+    io.out(kv(result.data));
+    return 0;
+  }
+  if (sub === 'approve') {
+    const result = await client.approveDraft(id, {
+      updated_at: requireFlag(flags['updated-at'], '--updated-at'),
+      ...(flags.text && { text: flags.text }),
+    });
+    if (flags.json) return printJson(io, result);
+    io.out(`Approved draft ${id}; sent message ${str(result.data?.message_id)}.`);
+    return 0;
+  }
+  const result = await client.rejectDraft(id);
+  if (flags.json) return printJson(io, result);
+  io.out(`Rejected draft ${id}.`);
+  return 0;
+}
+
+async function generateCommand(
+  client: CliClient,
+  sub: string | undefined,
+  flags: Flags,
+  io: CliIO,
+): Promise<number> {
+  requireSub(sub, ['broadcast', 'report-summary'], 'generate');
+  let request: CreateGenerationRequest;
+  if (sub === 'report-summary') {
+    request = { kind: 'report_summary', project_id: requireFlag(flags.project, '--project') };
+  } else {
+    const protocol = requireFlag(flags.protocol, '--protocol');
+    if (protocol !== 'sms' && protocol !== 'mms') throw new UsageError('--protocol must be sms or mms');
+    request = {
+      kind: 'broadcast',
+      goal: requireFlag(flags.goal, '--goal'),
+      protocol,
+      context: flags.context,
+      max_segments: parseInteger(flags['max-segments'], '--max-segments'),
+      project_id: flags.project,
+      organization_id: flags['organization-id'],
+    };
+  }
+  const result = await client.createGeneration(request);
+  if (flags.json) return printJson(io, result);
+  if (result.data.kind === 'report_summary') {
+    io.out(result.data.summary);
+    return 0;
+  }
+  for (const variant of result.data.variants) {
+    io.out(`${variant.message_text} (${variant.segments} part(s))`);
+    for (const w of variant.warnings) io.out(`  ${w.code}: ${w.message}`);
+  }
+  return 0;
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+function parseInteger(value: string | undefined, flag: string): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed)) throw new UsageError(`${flag} must be an integer`);
+  return parsed;
+}
 
 async function mediaCreateCommand(
   client: CliClient,

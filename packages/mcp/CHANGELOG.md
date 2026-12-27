@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.31.0] - 2026-12-26
+
+### Behavior change
+- Message text containing a public link shortener (bit.ly, tinyurl and similar) or a link to a numeric IP address is now refused with a 400 on project create, edit, schedule and start, conversation replies and drafts. Your own tracking links and all other links are unchanged.
+
+### Added
+- `read_drafts` and `write_drafts` (`submit`, `approve`, `reject`); `approve` sends a real text and charges; it takes the `updated_at` read with the draft, and a draft rewritten since then is a 409 `DRAFT_CHANGED`.
+- `write_generations` (`broadcast`, charged one AI reply; `report_summary`, free).
+- `read_projects` view `report`.
+- `write_projects` `create` takes `variants` and the AI reply fields.
+
+### Changed
+- The `send_check` description covers the new warning codes and `severity`. Depends on `@political-comms/sdk` ^0.33.0.
+
 ## [0.30.0] - 2026-12-26
 
 ### Changed (breaking)

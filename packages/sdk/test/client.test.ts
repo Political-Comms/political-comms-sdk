@@ -1943,3 +1943,64 @@ describe('2026-12-12 additive response types', () => {
     expect(campaign.optin_keywords).toEqual(['JOIN']);
   });
 });
+
+describe('drafts, generations, and the project report', () => {
+  function recorded() {
+    const fetchMock = vi.fn(async () => okResponse({}));
+    const client = makeClient(fetchMock as unknown as typeof fetch);
+    const call = (index = 0) => {
+      const [url, init] = fetchMock.mock.calls[index] as unknown as [string, RequestInit];
+      return {
+        url: url.replace('https://api.politicalcomms.com/v1', ''),
+        method: init.method,
+        body: init.body === undefined ? undefined : JSON.parse(init.body as string),
+        key: (init.headers as Record<string, string>)['Idempotency-Key'],
+      };
+    };
+    return { client, call };
+  }
+
+  it('lists drafts with filters and a cursor, and reads one and the report', async () => {
+    const { client, call } = recorded();
+    await client.listDrafts({ status: 'pending', project_id: 'p_1', limit: 10, cursor: 'c_1' });
+    await client.getDraft('d_1');
+    await client.getProjectReport('p_1', { sections: 'variants' });
+    expect(call(0).url).toBe('/drafts?project_id=p_1&status=pending&limit=10&cursor=c_1');
+    expect(call(1).url).toBe('/drafts/d_1');
+    expect(call(2).url).toBe('/projects/p_1/report?sections=variants');
+  });
+
+  it('submits, approves with and without new wording, and rejects, each with a key', async () => {
+    const { client, call } = recorded();
+    await client.submitDraft({ conversation_id: 'c_1', text: 'Hi' });
+    await client.approveDraft('d_1', { updated_at: '2026-12-26T15:04:09.000Z' }, { idempotencyKey: 'approve-d_1-0000000000' });
+    await client.approveDraft('d_2', { updated_at: '2026-12-26T15:04:09.000Z', text: 'Hello' });
+    await client.rejectDraft('d_3');
+    expect(call(0)).toMatchObject({ method: 'POST', url: '/drafts', body: { conversation_id: 'c_1', text: 'Hi' } });
+    expect(call(0).key).toMatch(UUID_RE);
+    expect(call(1)).toMatchObject({ url: '/drafts/d_1/approve', key: 'approve-d_1-0000000000' });
+    expect(call(1).body).toEqual({ updated_at: '2026-12-26T15:04:09.000Z' });
+    expect(call(2).body).toEqual({ updated_at: '2026-12-26T15:04:09.000Z', text: 'Hello' });
+    expect(call(3).url).toBe('/drafts/d_3/reject');
+  });
+
+  it('POSTs a generation with the Idempotency-Key the endpoint requires', async () => {
+    const { client, call } = recorded();
+    await client.createGeneration({ kind: 'report_summary', project_id: 'p_1' });
+    expect(call().url).toBe('/generations');
+    expect(call().body).toEqual({ kind: 'report_summary', project_id: 'p_1' });
+    expect(call().key).toMatch(UUID_RE);
+  });
+
+  it('types an A/B create without message_text, and refuses one with neither', () => {
+    const ab: CreateProjectRequest = {
+      organization_id: 'o',
+      name: 'n',
+      variants: [{ message_text: 'A' }, { message_text: 'B' }],
+      ai_responses_enabled: true,
+    };
+    // @ts-expect-error a broadcast needs protocol and message_text, or variants
+    const none: CreateProjectRequest = { organization_id: 'o', name: 'n' };
+    expect([ab, none]).toHaveLength(2);
+  });
+});

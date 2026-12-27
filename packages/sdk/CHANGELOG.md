@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.33.0] - 2026-12-26
+
+### Behavior change
+- Message text containing a public link shortener (bit.ly, tinyurl and similar) or a link to a numeric IP address is now refused with a 400 on project create, edit, schedule and start, conversation replies and drafts. Your own tracking links and all other links are unchanged.
+
+### Added
+- `TestProjectResult.test_messages[].test_messages`: on an A/B test, the message sent for each version.
+- Drafts (AI replies waiting for approval): `listDrafts`, `getDraft`, `submitDraft`, `approveDraft` (sends a real, charged text), `rejectDraft`. `approveDraft` takes the `updated_at` you read with the draft; a draft rewritten since then is a 409 `DRAFT_CHANGED`.
+- `createGeneration` (broadcast texts, or a report summary) and `getProjectReport`.
+- Project fields `variants` (A/B test of 2 to 5 versions), `ai_responses_enabled`, `ai_auto_send`, `ai_reply_limit`, `ai_disclosure_enabled`, `goal` and `additional_context`; per-version figures in `getProjectStats`.
+- Types for the opt-in `draft.status_changed` and `conversation.status_changed` webhook events.
+- `SendCheckWarning.severity`, and the codes `opt_out_missing`, `unicode_characters`, `link_domain_unhealthy` and `link_domain_new`.
+
+### Changed
+- `CreateListProjectRequest` is now a type alias: it takes `protocol` and `message_text`, or `variants`.
+- The `SendCheckWarning.code` value `link_domain_not_in_samples` was removed; the type accepts codes added later.
+
 ## [0.32.0] - 2026-12-23
 
 ### Added
