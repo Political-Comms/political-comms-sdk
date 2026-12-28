@@ -426,6 +426,70 @@ class TestBackoff:
         assert keys[0] == keys[1]
         assert UUID_RE.match(keys[0])
 
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda c: c.submit_brand("b1"),
+            lambda c: c.vet_brand("b1", "external"),
+            lambda c: c.submit_campaign("c1"),
+            lambda c: c.submit_toll_free_verification("t1"),
+            lambda c: c.submit_campaign_verify_request("v1"),
+            lambda c: c.verify_campaign_verify_request_pin("v1", "123456"),
+            lambda c: c.resend_campaign_verify_request_pin("v1"),
+            lambda c: c.create_phone_number(["+15125550123"], campaign_id="c1"),
+            lambda c: c.add_funds(50, idempotency_key="funds-key-000000001"),
+            lambda c: c.create_domain(
+                "example.org",
+                purchase=True,
+                uses={"link": "go"},
+                expected_total="14.00",
+                idempotency_key="domain-key-00000001",
+            ),
+        ],
+    )
+    def test_submits_and_purchases_do_not_retry_5xx(self, call, monkeypatch):
+        monkeypatch.setattr(time, "sleep", lambda s: pytest.fail("should not sleep"))
+        calls = []
+
+        def handler(request):
+            calls.append(1)
+            return error_response(502, "PAYMENT_UNCONFIRMED")
+
+        with make_client(handler) as client:
+            with pytest.raises(PoliticalCommsError) as excinfo:
+                call(client)
+        assert excinfo.value.status_code == 502
+        assert len(calls) == 1
+
+    def test_add_funds_429_replays_the_caller_key(self, monkeypatch):
+        monkeypatch.setattr(time, "sleep", lambda s: None)
+        keys = []
+        responses = [error_response(429, "RATE_LIMITED"), ok_response({})]
+
+        def handler(request):
+            keys.append(request.headers.get("Idempotency-Key"))
+            return responses.pop(0)
+
+        with make_client(handler) as client:
+            client.add_funds(50, idempotency_key="funds-key-000000001")
+        assert keys == ["funds-key-000000001"] * 2
+
+    def test_paid_calls_refuse_a_missing_key(self):
+        def handler(request):
+            pytest.fail("should not send")
+
+        with make_client(handler) as client:
+            with pytest.raises(TypeError):
+                client.add_funds(50)
+            with pytest.raises(ValueError):
+                client.add_funds(50, idempotency_key="")
+            with pytest.raises(ValueError):
+                client.create_domain("example.org", purchase=True, expected_total="14.00")
+            with pytest.raises(ValueError):
+                client.create_domain("example.org", purchase=True, idempotency_key="k" * 16)
+            with pytest.raises(ValueError, match="idempotency_key"):
+                client.create_generation("email_template", brief="Invite supporters to the rally")
+
 
 class TestDeletes:
     def test_delete_contact_list(self):

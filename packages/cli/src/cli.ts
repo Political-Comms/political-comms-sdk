@@ -1,15 +1,31 @@
+import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { PoliticalCommsClient, PoliticalCommsError } from '@political-comms/sdk';
 import { readQuestionsFile } from './surveyQuestions';
+import {
+  UsageError,
+  kv,
+  parseInteger,
+  printJson,
+  printList,
+  str,
+  table,
+  type CliIO,
+} from './output';
+import { RESOURCE_COMMANDS, RESOURCE_HELP, subcommandsOf } from './resourceCommands';
 import type {
   AddTagContactsResult,
   ContactListImportError,
+  ListContactListsQuery,
   ContactCardPhone,
   CreateGenerationRequest,
   CreateProjectRequest,
   DraftStatus,
   CreateTagRequest,
   ProjectFollowUps,
+  ReplyIssue,
+  ReplyLeaning,
+  ReplyReaction,
   ProjectSurveyResults,
   ScheduleTimezone,
   SkipDay,
@@ -80,12 +96,122 @@ export type CliClient = Pick<
   | 'getEmailCampaignStats'
   | 'listEmailTemplates'
   | 'getEmailTemplate'
+  | 'getOrganization'
+  | 'createOrganization'
+  | 'updateOrganization'
+  | 'listOrganizationsPage'
+  | 'listBrands'
+  | 'listBrandsPage'
+  | 'getBrand'
+  | 'createBrand'
+  | 'updateBrand'
+  | 'deleteBrand'
+  | 'submitBrand'
+  | 'vetBrand'
+  | 'listCampaigns'
+  | 'listCampaignsPage'
+  | 'getCampaign'
+  | 'createCampaign'
+  | 'updateCampaign'
+  | 'deleteCampaign'
+  | 'submitCampaign'
+  | 'deactivateCampaign'
+  | 'listTrackingDomains'
+  | 'listTrackingDomainsPage'
+  | 'listPhoneNumbers'
+  | 'listPhoneNumbersPage'
+  | 'listTollFreeVerifications'
+  | 'listTollFreeVerificationsPage'
+  | 'getTollFreeVerification'
+  | 'createTollFreeVerification'
+  | 'updateTollFreeVerification'
+  | 'deleteTollFreeVerification'
+  | 'submitTollFreeVerification'
+  | 'listCampaignVerifyRequests'
+  | 'getCampaignVerifyRequest'
+  | 'createCampaignVerifyRequest'
+  | 'updateCampaignVerifyRequest'
+  | 'deleteCampaignVerifyRequest'
+  | 'submitCampaignVerifyRequest'
+  | 'renewCampaignVerifyRequest'
+  | 'verifyCampaignVerifyRequestPin'
+  | 'resendCampaignVerifyRequestPin'
+  | 'createWebhookEndpoint'
+  | 'updateWebhookEndpoint'
+  | 'deleteWebhookEndpoint'
+  | 'rotateWebhookEndpointSecret'
+  | 'testWebhookEndpoint'
+  | 'listProjectsPage'
+  | 'estimateProject'
+  | 'approveProject'
+  | 'rejectProject'
+  | 'deleteProject'
+  | 'updateConversation'
+  | 'listContactListsPage'
+  | 'listContactListMembers'
+  | 'createUpload'
+  | 'listPeople'
+  | 'listPersonTimeline'
+  | 'listTagsPage'
+  | 'listMediaPage'
+  | 'listSegments'
+  | 'getSegment'
+  | 'previewSegment'
+  | 'createSegment'
+  | 'updateSegment'
+  | 'deleteSegment'
+  | 'listTextTemplates'
+  | 'getTextTemplate'
+  | 'createTextTemplate'
+  | 'updateTextTemplate'
+  | 'deleteTextTemplate'
+  | 'getEmailDomain'
+  | 'createEmailDomain'
+  | 'verifyEmailDomain'
+  | 'deleteEmailDomain'
+  | 'getEmailSender'
+  | 'createEmailSender'
+  | 'updateEmailSender'
+  | 'deleteEmailSender'
+  | 'updateEmailCampaign'
+  | 'deleteEmailCampaign'
+  | 'copyEmailCampaign'
+  | 'approveEmailCampaign'
+  | 'testEmailCampaign'
+  | 'listEmailCampaignRecipients'
+  | 'getEmailCampaignReport'
+  | 'updateEmailTemplate'
+  | 'deleteEmailTemplate'
+  | 'testEmailTemplate'
+  | 'listPrices'
+  | 'listExports'
+  | 'getExport'
+  | 'createExport'
+  | 'listAvailablePhoneNumbers'
+  | 'createPhoneNumber'
+  | 'getPhoneNumber'
+  | 'updatePhoneNumber'
+  | 'deletePhoneNumber'
+  | 'listDomains'
+  | 'createDomain'
+  | 'getDomain'
+  | 'deleteDomain'
+  | 'verifyDomain'
+  | 'getBalance'
+  | 'updateBalance'
+  | 'addFunds'
+  | 'listLedgerEntries'
+  | 'listInvoices'
+  | 'listOptOuts'
+  | 'createOptOut'
+  | 'deleteOptOut'
+  | 'listOptOutGroups'
+  | 'createOptOutGroup'
+  | 'updateOptOutGroup'
+  | 'deleteOptOutGroup'
 >;
 
-export interface CliIO {
-  out: (text: string) => void;
-  err: (text: string) => void;
-}
+export { kv, table, type CliIO };
 
 export interface CliDeps {
   createClient?: (apiKey?: string) => CliClient;
@@ -181,6 +307,12 @@ Commands:
                                    --max-segments, --project,
                                    --organization-id]); nothing is sent
   generate report-summary          Summarize a sent project (--project); free
+  generate email-template          Write or revise an email, charged one email
+                                   draft (--brief, --json; [--source-html-file
+                                   <path>, --primary-color, --secondary-color,
+                                   --accent-color, --organization-id,
+                                   --idempotency-key]). If it times out, run the
+                                   same command again with the same key
   media list                       List media files
   media get <id>                   Show one media file
   media delete <id>                Delete an unused media file
@@ -206,8 +338,24 @@ Commands:
   email templates list             List email templates (--search)
   email templates get <id>         Show one email template (HTML only with --json)
 
+More commands:
+${RESOURCE_HELP}
+
 Template and draft HTML is printed only with --json, so a body never floods
 the terminal.
+
+Whole lists (orgs, projects, contact-lists, tags, media, brands, campaigns,
+tracking-domains, phone-numbers, toll-free-verifications) return everything, or
+one page when --limit (1-100) or --cursor is given.
+
+Commands marked --yes spend money, send something, or delete. They do nothing
+without it.
+
+Filters on existing lists:
+  --organization-id                email domains, senders, campaigns, templates
+                                   and webhooks endpoints list
+  --reply-reaction, --reply-issue, --reply-leaning
+                                   conversations list
 
 Create flags (projects create):
   --name <name>                    Project name (required)
@@ -280,6 +428,15 @@ Test flags (projects test):
 Global options:
   --api-key <key>                  API key (default: POLITICAL_COMMS_API_KEY)
   --json                           Print the raw JSON response
+  --data-file <path>               Request body, a JSON object, as the API
+                                   reference describes it
+  --yes                            Confirm a command marked --yes
+  --idempotency-key <key>          Makes a rerun of a write safe: the same key
+                                   and request are done once. Required to add
+                                   funds or buy a domain
+  --base-url <url>                 API address, for another API host (default:
+                                   POLITICAL_COMMS_BASE_URL, else
+                                   https://api.politicalcomms.com/v1)
   -h, --help                       Show this help
 
 Exit codes: 0 success, 1 API error, 2 usage error`;
@@ -360,11 +517,37 @@ const PARSE_OPTIONS = {
   'ends-at': { type: 'string' },
   location: { type: 'string' },
   description: { type: 'string' },
+  'data-file': { type: 'string' },
+  yes: { type: 'boolean' },
+  token: { type: 'string' },
+  pin: { type: 'string' },
+  'appeal-reason': { type: 'string' },
+  'owner-type': { type: 'string' },
+  recipient: { type: 'string', multiple: true },
+  'sender-id': { type: 'string' },
+  'add-tag': { type: 'string', multiple: true },
+  'remove-tag': { type: 'string', multiple: true },
+  'mark-read': { type: 'boolean' },
+  'reply-reaction': { type: 'string' },
+  'reply-issue': { type: 'string' },
+  'reply-leaning': { type: 'string' },
+  'base-url': { type: 'string' },
+  'idempotency-key': { type: 'string' },
+  amount: { type: 'string' },
+  purpose: { type: 'string' },
+  'replacement-id': { type: 'string' },
+  'area-code': { type: 'string' },
+  state: { type: 'string' },
+  city: { type: 'string' },
+  contains: { type: 'string' },
+  brief: { type: 'string' },
+  'source-html-file': { type: 'string' },
+  'primary-color': { type: 'string' },
+  'secondary-color': { type: 'string' },
+  'accent-color': { type: 'string' },
 } as const;
 
-class UsageError extends Error {}
-
-type Flags = {
+export type Flags = {
   [K in keyof typeof PARSE_OPTIONS]?: (typeof PARSE_OPTIONS)[K] extends { multiple: true }
     ? string[]
     : (typeof PARSE_OPTIONS)[K] extends { type: 'boolean' }
@@ -401,7 +584,11 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
   try {
     client = deps.createClient
       ? deps.createClient(flags['api-key'])
-      : new PoliticalCommsClient({ apiKey: flags['api-key'] ?? env.POLITICAL_COMMS_API_KEY });
+      : new PoliticalCommsClient({
+          apiKey: flags['api-key'] ?? env.POLITICAL_COMMS_API_KEY,
+          // An empty variable means unset, not an empty address.
+          baseUrl: flags['base-url'] || env.POLITICAL_COMMS_BASE_URL || undefined,
+        });
   } catch (cause) {
     io.err(cause instanceof Error ? cause.message : String(cause));
     return 1;
@@ -429,6 +616,9 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
 async function dispatch(client: CliClient, positionals: string[], flags: Flags, io: CliIO): Promise<number> {
   const [command, sub, arg, arg2] = positionals;
 
+  const resource = await resourceCommand(client, positionals, flags, io);
+  if (resource !== undefined) return resource;
+
   switch (command) {
     case 'auth': {
       requireSub(sub, ['check'], 'auth');
@@ -442,17 +632,17 @@ async function dispatch(client: CliClient, positionals: string[], flags: Flags, 
 
     case 'orgs': {
       requireSub(sub, ['list'], 'orgs');
-      const result = await client.listOrganizations();
-      if (flags.json) return printJson(io, result);
-      io.out(
-        table(result.data ?? [], [
+      return printList(
+        io,
+        flags,
+        { all: () => client.listOrganizations(), page: (query) => client.listOrganizationsPage(query) },
+        [
           { key: 'id', header: 'ID' },
           { key: 'display_name', header: 'NAME' },
           { key: 'status', header: 'STATUS' },
           { key: 'parent_org_name', header: 'PARENT' },
-        ]),
+        ],
       );
-      return 0;
     }
 
     case 'hierarchy': {
@@ -472,24 +662,26 @@ async function dispatch(client: CliClient, positionals: string[], flags: Flags, 
         if (channel !== undefined && channel !== 'text' && channel !== 'email' && channel !== 'all') {
           throw new UsageError('contact-lists list --channel must be text, email, or all.');
         }
-        const result = await client.listContactLists({
+        const filters: ListContactListsQuery = {
           organization_id: flags['organization-id'],
           brand_id: flags['brand-id'],
           channel,
-        });
-        if (flags.json) return printJson(io, result);
-        io.out(
-          table(
-            (result.data ?? []).map((list) => ({ ...list, channels: list.channels?.join(',') })),
-            [
-              { key: 'id', header: 'ID' },
-              { key: 'name', header: 'NAME' },
-              { key: 'channels', header: 'CHANNELS' },
-              { key: 'created_at', header: 'CREATED' },
-            ],
-          ),
+        };
+        return printList(
+          io,
+          flags,
+          {
+            all: () => client.listContactLists(filters),
+            page: (query) => client.listContactListsPage({ ...filters, ...query }),
+          },
+          [
+            { key: 'id', header: 'ID' },
+            { key: 'name', header: 'NAME' },
+            { key: 'channels', header: 'CHANNELS' },
+            { key: 'created_at', header: 'CREATED' },
+          ],
+          (list) => ({ ...list, channels: list.channels?.join(',') }),
         );
-        return 0;
       }
       if (sub === 'delete') {
         const id = requireArg(arg, 'contact-lists delete <id>');
@@ -540,20 +732,18 @@ async function dispatch(client: CliClient, positionals: string[], flags: Flags, 
         return mediaCreateCommand(client, sub, flags, io);
       }
       if (sub === 'list') {
-        const result = await client.listMedia({
-          organization_id: flags['organization-id'],
-          brand_id: flags['brand-id'],
-        });
-        if (flags.json) return printJson(io, result);
-        io.out(
-          table(result.data ?? [], [
+        const filters = { organization_id: flags['organization-id'], brand_id: flags['brand-id'] };
+        return printList(
+          io,
+          flags,
+          { all: () => client.listMedia(filters), page: (query) => client.listMediaPage({ ...filters, ...query }) },
+          [
             { key: 'id', header: 'ID' },
             { key: 'name', header: 'NAME' },
             { key: 'status', header: 'STATUS' },
             { key: 'org_name', header: 'ORG' },
-          ]),
+          ],
         );
-        return 0;
       }
       if (sub === 'delete') {
         const id = requireArg(arg, 'media delete <id>');
@@ -619,11 +809,13 @@ async function dispatch(client: CliClient, positionals: string[], flags: Flags, 
       return emailCommand(client, sub, arg, arg2, flags, io);
 
     default:
+      // A group made only of resource commands: name its subcommands.
+      if (command && subcommandsOf(command).length > 0) requireSub(sub, [], command);
       throw new UsageError(`Unknown command: ${command}`);
   }
 }
 
-/** Read-only: endpoints and their signing secret are managed in the dashboard. */
+/** The reads; the writes are in `resourceCommands.ts`. */
 async function webhooksCommand(
   client: CliClient,
   sub: string | undefined,
@@ -647,7 +839,11 @@ async function webhooksCommand(
   if (limit !== undefined && !Number.isInteger(limit)) {
     throw new UsageError('--limit must be an integer');
   }
-  const result = await client.listWebhookEndpoints({ limit, cursor: flags.cursor });
+  const result = await client.listWebhookEndpoints({
+    limit,
+    cursor: flags.cursor,
+    organization_id: flags['organization-id'],
+  });
   if (flags.json) return printJson(io, result);
   io.out(
     table(
@@ -669,15 +865,7 @@ async function webhooksCommand(
   return 0;
 }
 
-/**
- * Email commands.
- *
- * Read-only: the write side of /v1/email (creating domains, importing
- * contacts, scheduling campaigns, saving templates) is multi-step and belongs
- * in a script against the SDK, not in flag-per-field shell invocations. That
- * covers requesting an AI draft and starting a list import too: both cost
- * money or write contacts, and both need a poll loop the SDK already has.
- */
+/** The email lists and reads; the other email commands are in `resourceCommands.ts`. */
 async function emailCommand(
   client: CliClient,
   sub: string | undefined,
@@ -699,7 +887,7 @@ async function emailCommand(
   switch (sub) {
     case 'domains': {
       requireSub(arg, ['list'], 'email domains');
-      const result = await client.listEmailDomains({ limit });
+      const result = await client.listEmailDomains({ limit, organization_id: flags['organization-id'] });
       if (flags.json) return printJson(io, result);
       io.out(
         table(result.data?.data ?? [], [
@@ -713,7 +901,9 @@ async function emailCommand(
 
     case 'senders': {
       requireSub(arg, ['list'], 'email senders');
-      const result = await client.listEmailSenders();
+      const result = flags['organization-id']
+        ? await client.listEmailSenders({ organization_id: flags['organization-id'] })
+        : await client.listEmailSenders();
       if (flags.json) return printJson(io, result);
       io.out(
         table(result.data?.data ?? [], [
@@ -747,7 +937,11 @@ async function emailCommand(
     case 'templates': {
       requireSub(arg, ['list', 'get'], 'email templates');
       if (arg === 'list') {
-        const result = await client.listEmailTemplates({ limit, search: flags.search });
+        const result = await client.listEmailTemplates({
+          limit,
+          search: flags.search,
+          organization_id: flags['organization-id'],
+        });
         if (flags.json) return printJson(io, result);
         io.out(
           table(
@@ -806,6 +1000,7 @@ async function emailCampaignsCommand(
     const result = await client.listEmailCampaigns({
       limit,
       status: flags.status as never,
+      organization_id: flags['organization-id'],
     });
     if (flags.json) return printJson(io, result);
     io.out(
@@ -862,21 +1057,22 @@ async function projectsCommand(
 
   switch (sub) {
     case 'list': {
-      const result = await client.listProjects({
+      const filters = {
         organization_id: flags['organization-id'],
         brand_id: flags['brand-id'],
         campaign_id: flags['campaign-id'],
-      });
-      if (flags.json) return printJson(io, result);
-      io.out(
-        table(result.data ?? [], [
+      };
+      return printList(
+        io,
+        flags,
+        { all: () => client.listProjects(filters), page: (query) => client.listProjectsPage({ ...filters, ...query }) },
+        [
           { key: 'id', header: 'ID' },
           { key: 'name', header: 'NAME' },
           { key: 'campaign_name', header: 'CAMPAIGN' },
           { key: 'org_name', header: 'ORG' },
-        ]),
+        ],
       );
-      return 0;
     }
 
     case 'get': {
@@ -1275,29 +1471,26 @@ async function tagsCommand(
 
   switch (sub) {
     case 'list': {
-      const result = await client.listTags({ organization_id: flags['organization-id'] });
-      if (flags.json) return printJson(io, result);
-      io.out(
-        table(
-          (result.data ?? []).map((tag) => ({
-            ...tag,
-            rule: tag.activity_event
-              ? `${tag.activity_event}${tag.within_days ? ` in ${tag.within_days} days` : ''}`
-              : '',
-            members: tag.member_count_capped ? `${str(tag.member_count)}+` : tag.member_count,
-            triggers: (tag.live_triggers ?? []).map((item) => `${item.name} (${item.channel})`).join(', '),
-          })),
-          [
-            { key: 'id', header: 'ID' },
-            { key: 'name', header: 'NAME' },
-            { key: 'kind', header: 'KIND' },
-            { key: 'rule', header: 'RULE' },
-            { key: 'members', header: 'MEMBERS' },
-            { key: 'triggers', header: 'LIVE TRIGGERS' },
-          ],
-        ),
+      const filters = { organization_id: flags['organization-id'] };
+      return printList(
+        io,
+        flags,
+        { all: () => client.listTags(filters), page: (query) => client.listTagsPage({ ...filters, ...query }) },
+        [
+          { key: 'id', header: 'ID' },
+          { key: 'name', header: 'NAME' },
+          { key: 'kind', header: 'KIND' },
+          { key: 'rule', header: 'RULE' },
+          { key: 'members', header: 'MEMBERS' },
+          { key: 'triggers', header: 'LIVE TRIGGERS' },
+        ],
+        (tag) => ({
+          ...tag,
+          rule: tag.activity_event ? `${tag.activity_event}${tag.within_days ? ` in ${tag.within_days} days` : ''}` : '',
+          members: tag.member_count_capped ? `${str(tag.member_count)}+` : tag.member_count,
+          triggers: (tag.live_triggers ?? []).map((item) => `${item.name} (${item.channel})`).join(', '),
+        }),
       );
-      return 0;
     }
 
     case 'create': {
@@ -1416,6 +1609,9 @@ async function conversationsCommand(
         include_test: flags['include-test'],
         limit,
         cursor: flags.cursor,
+        reply_reaction: flags['reply-reaction'] as ReplyReaction | undefined,
+        reply_issue: flags['reply-issue'] as ReplyIssue | undefined,
+        reply_leaning: flags['reply-leaning'] as ReplyLeaning | undefined,
       });
       if (flags.json) return printJson(io, result);
       io.out(
@@ -1546,9 +1742,18 @@ async function generateCommand(
   flags: Flags,
   io: CliIO,
 ): Promise<number> {
-  requireSub(sub, ['broadcast', 'report-summary'], 'generate');
+  requireSub(sub, ['broadcast', 'report-summary', 'email-template'], 'generate');
   let request: CreateGenerationRequest;
-  if (sub === 'report-summary') {
+  if (sub === 'email-template') {
+    request = emailTemplateRequest(flags);
+    // The answer can outlast one call, and only the same key collects the paid email.
+    if (!flags['idempotency-key']) {
+      throw new UsageError(
+        'generate email-template requires --idempotency-key <key>, a value you choose. If the answer says the ' +
+          'email is still being written, or the call times out, run the same command again with the same key',
+      );
+    }
+  } else if (sub === 'report-summary') {
     request = { kind: 'report_summary', project_id: requireFlag(flags.project, '--project') };
   } else {
     const protocol = requireFlag(flags.protocol, '--protocol');
@@ -1563,12 +1768,15 @@ async function generateCommand(
       organization_id: flags['organization-id'],
     };
   }
-  const result = await client.createGeneration(request);
+  const key = flags['idempotency-key'];
+  const result = await client.createGeneration(request, ...(key ? [{ idempotencyKey: key }] : []));
   if (flags.json) return printJson(io, result);
   if (result.data.kind === 'report_summary') {
     io.out(result.data.summary);
     return 0;
   }
+  // An email answers only an email-template request, which always prints as JSON.
+  if (result.data.kind === 'email_template') return printJson(io, result);
   for (const variant of result.data.variants) {
     io.out(`${variant.message_text} (${variant.segments} part(s))`);
     for (const w of variant.warnings) io.out(`  ${w.code}: ${w.message}`);
@@ -1576,15 +1784,51 @@ async function generateCommand(
   return 0;
 }
 
+/** HTML is printed only with --json, so without it a charged email would be thrown away. */
+function emailTemplateRequest(flags: Flags): CreateGenerationRequest {
+  if (!flags.json) throw new UsageError('generate email-template requires --json, which carries the email HTML');
+  const colors = {
+    primary: flags['primary-color'],
+    secondary: flags['secondary-color'],
+    accent: flags['accent-color'],
+  };
+  const path = flags['source-html-file'];
+  let source_html: string | undefined;
+  try {
+    source_html = path === undefined ? undefined : readFileSync(path, 'utf8');
+  } catch (cause) {
+    throw new UsageError(`--source-html-file ${path}: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+  return {
+    kind: 'email_template',
+    brief: requireFlag(flags.brief, '--brief'),
+    brand_colors: Object.values(colors).some(Boolean) ? colors : undefined,
+    source_html,
+    organization_id: flags['organization-id'],
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function parseInteger(value: string | undefined, flag: string): number | undefined {
-  if (value === undefined) return undefined;
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed)) throw new UsageError(`${flag} must be an integer`);
-  return parsed;
+/** Undefined when the words name no command in `RESOURCE_COMMANDS`. */
+async function resourceCommand(
+  client: CliClient,
+  positionals: string[],
+  flags: Flags,
+  io: CliIO,
+): Promise<number | undefined> {
+  const size = [3, 2].find((n) => Object.hasOwn(RESOURCE_COMMANDS, positionals.slice(0, n).join(' ')));
+  if (size === undefined) return undefined;
+  const name = positionals.slice(0, size).join(' ');
+  const command = RESOURCE_COMMANDS[name]!;
+  const id = command.takesId ? requireArg(positionals[size], `${name} <id>`) : '';
+  const confirm = typeof command.yes === 'function' ? command.yes(flags) : command.yes;
+  if (confirm && !flags.yes) {
+    throw new UsageError(`${name} ${confirm}. Add --yes to run it.`);
+  }
+  return command.run({ client, id, flags, io });
 }
 
 async function mediaCreateCommand(
@@ -1636,13 +1880,14 @@ function parseContactCardPhones(values: string[]): ContactCardPhone[] {
 }
 
 function requireFlag(value: string | undefined, flag: string): string {
-  if (!value) throw new UsageError(`media create-calendar-invite requires ${flag}`);
+  if (!value) throw new UsageError(`This command requires ${flag}`);
   return value;
 }
 
 function requireSub(sub: string | undefined, allowed: string[], command: string): void {
   if (!sub || !allowed.includes(sub)) {
-    throw new UsageError(`Usage: political-comms ${command} <${allowed.join('|')}>`);
+    const known = [...new Set([...allowed, ...subcommandsOf(command)])];
+    throw new UsageError(`Usage: political-comms ${command} <${known.join('|')}>`);
   }
 }
 
@@ -1689,46 +1934,12 @@ function parseMergeValues(entries: string[] | undefined): Record<string, string>
   return values;
 }
 
-function printJson(io: CliIO, value: unknown): number {
-  io.out(JSON.stringify(value, null, 2));
-  return 0;
-}
-
-function str(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
-}
-
 function indent(text: string, spaces: number): string {
   const pad = ' '.repeat(spaces);
   return text
     .split('\n')
     .map((line) => (line.length > 0 ? pad + line : line))
     .join('\n');
-}
-
-export function kv(obj: unknown): string {
-  const entries = Object.entries((obj ?? {}) as Record<string, unknown>);
-  if (entries.length === 0) return '(empty)';
-  const width = Math.max(...entries.map(([key]) => key.length));
-  return entries.map(([key, value]) => `${key.padEnd(width)}  ${str(value)}`).join('\n');
-}
-
-export function table<Row extends object>(
-  rows: Row[],
-  columns: Array<{ key: string; header: string }>,
-): string {
-  const cell = (row: Row, key: string) => str((row as Record<string, unknown>)[key]);
-  if (rows.length === 0) return '(no results)';
-  const widths = columns.map((col) =>
-    Math.max(col.header.length, ...rows.map((row) => cell(row, col.key).length)),
-  );
-  const line = (cells: string[]) =>
-    cells.map((cell, i) => cell.padEnd(widths[i] ?? 0)).join('  ').trimEnd();
-  const out = [line(columns.map((c) => c.header))];
-  for (const row of rows) out.push(line(columns.map((c) => cell(row, c.key))));
-  return out.join('\n');
 }
 
 function autoColumns(rows: Array<Record<string, unknown>>): Array<{ key: string; header: string }> {

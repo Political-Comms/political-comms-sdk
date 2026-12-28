@@ -93,6 +93,10 @@ drafts reject <id>               Dismiss a draft
 generate broadcast               Write broadcast texts (--goal, --protocol);
                                  charged one AI reply, nothing is sent
 generate report-summary          Summarize a sent project (--project); free
+generate email-template          Write or revise an email, charged one email draft
+                                 (--brief, --json; [--source-html-file <path>,
+                                 --primary-color, --secondary-color, --accent-color,
+                                 --organization-id, --idempotency-key])
 media list                       List media files
 media get <id>                   Show one media file
 media delete <id>                Delete an unused media file
@@ -112,13 +116,217 @@ email campaigns get <id>         Show one email campaign, including blockers
 email campaigns stats <id>       Show email campaign report tiles
 email templates list             List email templates (--search)
 email templates get <id>         Show one email template (HTML only with --json)
+orgs get <id>                    Show one organization
+orgs create                      Create a sub-organization (--data-file)
+orgs update <id>                 Change contact details or branding
+                                 (--data-file)
+brands list                      List brands (--organization-id, --limit,
+                                 --cursor)
+brands get <id>                  Show one brand
+brands create                    Save a brand draft (--data-file); nothing is
+                                 sent or charged until brands submit
+brands update <id>               Edit a brand (--data-file); a registered
+                                 brand is updated at the registry too, free
+brands delete <id>               Delete a brand (--yes)
+brands submit <id>               Register a brand: CHARGES the fee (--yes)
+brands vet <id>                  Vet a brand: can CHARGE (--type external, or
+                                 --type existing --token <token>; --yes)
+campaigns list                   List 10DLC campaigns (--organization-id,
+                                 --brand-id, --limit, --cursor)
+campaigns get <id>               Show one campaign
+campaigns create                 Save a campaign draft (--data-file)
+campaigns update <id>            Edit a campaign (--data-file)
+campaigns delete <id>            Delete a campaign (--yes)
+campaigns submit <id>            Register a campaign: CHARGES the fee
+                                 ([--appeal-reason], --yes)
+campaigns deactivate <id>        Deactivate a campaign (--yes)
+tracking-domains list            List link domains (--organization-id,
+                                 --limit, --cursor)
+phone-numbers list               List sending numbers (--organization-id,
+                                 --brand-id, --campaign-id, --channel,
+                                 --owner-type, --limit, --cursor)
+toll-free-verifications list     List toll-free verifications
+                                 (--organization-id, --status, --limit,
+                                 --cursor)
+toll-free-verifications get <id> Show one toll-free verification
+toll-free-verifications create   Save a verification draft (--data-file)
+toll-free-verifications update <id>
+                                 Edit a verification (--data-file)
+toll-free-verifications delete <id>
+                                 Delete a verification (--yes)
+toll-free-verifications submit <id>
+                                 Send a verification for carrier review; free
+                                 (--yes)
+campaign-verify list             List Campaign Verify requests (--status,
+                                 --organization-id, --limit, --cursor)
+campaign-verify get <id>         Show one request (a verified one includes its
+                                 token)
+campaign-verify create           Save a draft, or import a token
+                                 (--data-file); free
+campaign-verify update <id>      Edit a draft (--data-file)
+campaign-verify delete <id>      Delete a request (--yes)
+campaign-verify submit <id>      Send a request for review: CHARGES the fee
+                                 (--yes)
+campaign-verify renew <id>       Open a free draft for the next election cycle
+campaign-verify verify-pin <id>  Finish verification with the PIN the
+                                 committee received (--pin)
+campaign-verify resend-pin <id>  Send the committee its PIN again (--yes)
+webhooks endpoints create        Create an endpoint (--data-file); prints its
+                                 signing secret, shown only once
+webhooks endpoints update <id>   Change an endpoint (--data-file)
+webhooks endpoints delete <id>   Delete an endpoint (--yes)
+webhooks endpoints rotate-secret <id>
+                                 Make a new signing secret; the old one stops
+                                 at once (--yes)
+webhooks endpoints test <id>     Send a sample event; no text is sent (--yes)
+projects estimate                What a broadcast would reach and cost
+                                 (--data-file); nothing is saved or sent
+projects approve <id>            Approve a project awaiting approval; it does
+                                 not send or schedule
+projects reject <id>             Send a project awaiting approval back to
+                                 testing ([--reason])
+projects delete <id>             Delete a project; messages still waiting are
+                                 not sent (--yes)
+conversations update <id>        Tag or mark read (--add-tag, --remove-tag,
+                                 repeatable; --mark-read)
+contact-lists members <id>       List the contacts on a list (--channel
+                                 text|email, --limit, --cursor)
+uploads create                   Get a one-time URL to upload a contact file
+                                 (--data-file)
+people list                      Find people (--phone, --email,
+                                 --organization-id, --limit, --cursor)
+people timeline <id>             Messages sent to and from one person
+                                 (--limit, --cursor)
+segments list                    List segments (--channel, --organization-id,
+                                 --limit, --cursor)
+segments get <id>                Show one segment
+segments preview                 Count who the rules match (--data-file);
+                                 nothing is saved
+segments create                  Create a segment (--data-file)
+segments update <id>             Change a segment (--data-file)
+segments delete <id>             Delete a segment (--yes)
+text-templates list              List text templates (--type, --search,
+                                 --organization-id, --limit, --cursor)
+text-templates get <id>          Show one text template
+text-templates create            Create a text template (--data-file)
+text-templates update <id>       Change a text template (--data-file)
+text-templates delete <id>       Delete a text template (--yes)
+email domains get <id>           Show one sending domain and its DNS records
+email domains create             Add a sending domain (--data-file)
+email domains verify <id>        Check the published DNS records
+email domains delete <id>        Delete a sending domain (--yes)
+email senders get <id>           Show one sender identity
+email senders create             Create a sender identity, as a draft
+                                 (--data-file)
+email senders update <id>        Change, activate or pause a sender
+                                 (--data-file)
+email senders delete <id>        Delete a sender identity (--yes)
+email campaigns update <id>      Edit a campaign (--data-file); can return a
+                                 scheduled one to draft
+email campaigns delete <id>      Delete an email campaign (--yes)
+email campaigns copy <id>        Copy a campaign to a new draft (drops lists
+                                 and schedule)
+email campaigns approve <id>     Approve a campaign awaiting approval; it does
+                                 not send or schedule
+email campaigns test <id>        SEND a charged test email (--recipient,
+                                 repeatable, 1 to 5; --yes)
+email campaigns recipients <id>  List a campaign's recipients (--status,
+                                 --limit, --cursor)
+email campaigns report <id>      Show the campaign report (--sections)
+email templates update <id>      Change a template (--data-file)
+email templates delete <id>      Delete an email template (--yes)
+email templates test <id>        SEND a charged test of a template
+                                 (--recipient, repeatable; --sender-id; --yes)
+prices list                      List your prices (--organization-id, --limit,
+                                 --cursor)
+exports list                     List CSV exports (--type, --organization-id,
+                                 --limit, --cursor)
+exports get <id>                 Show one export and, once completed, its
+                                 download link
+exports create                   Ask for a CSV export (--data-file); free
+phone-numbers available          Search numbers for sale (--type local|toll_free,
+                                 --area-code, --state, --city, --contains, --limit)
+phone-numbers create             Buy numbers: CHARGES (--data-file, --yes,
+                                 [--idempotency-key])
+phone-numbers get <id>           Show one number and its shares
+phone-numbers update <id>        Change a number (--data-file); reactivating a
+                                 parked one CHARGES and needs --yes. A short
+                                 code also takes optout_reply_prefix, _suffix,
+                                 optout_keywords and the optin_ three
+phone-numbers delete <id>        Release a number for good (--yes)
+domains list                     List domains (--purpose link|app|registration,
+                                 --organization-id, --limit, --cursor)
+domains get <id>                 Show one domain or purchase and its DNS records
+domains create                   Add or buy a domain (--data-file), see below
+domains verify <id>              Check the DNS records now; restarting a failed
+                                 domain can charge a returned setup fee again
+domains delete <id>              Remove a domain ([--replacement-id], --yes)
+balance get                      Show the balance and auto-recharge
+balance update                   Change auto-recharge (--data-file, --yes)
+balance add-funds                CHARGE the saved card (--amount,
+                                 --idempotency-key, --yes)
+ledger list                      List ledger entries (--type, --from, --to,
+                                 --organization-id, --limit, --cursor)
+invoices list                    List monthly invoices (--organization-id,
+                                 --limit, --cursor)
+opt-outs list                    List opt-outs (--phone, --brand-id,
+                                 --toll-free-verification-id, --phone-number-id,
+                                 --organization-id, --limit, --cursor)
+opt-outs create                  Record an opt-out (--data-file)
+opt-outs delete <id>             Remove an opt-out (--yes)
+opt-out-groups list              List groups of senders that share opt-outs
+opt-out-groups create            Create a group (--data-file)
+opt-out-groups update <id>       Rename a group or replace its senders (--data-file)
+opt-out-groups delete <id>       Delete a group (--yes)
 ```
 
-The `email` commands are read-only by design.
-The rest of the write side of the email API (importing a CSV, scheduling campaigns,
-saving templates) is multi-step and belongs in a script against the SDK rather
-than in flag-per-field shell invocations. Paid and human-driven workflows
-(AI email drafting, result exports) run in the dashboard.
+Whole lists (orgs, projects, contact-lists, tags, media, brands, campaigns,
+tracking-domains, phone-numbers, toll-free-verifications) return everything, or
+one page when `--limit` (1-100) or `--cursor` is given. A page ends with
+`More: --cursor <value>` when there is another.
+
+Commands marked `--yes` spend money, send something, or delete. Without the flag
+they exit 2 and send no request.
+
+### Adding funds and buying a domain
+
+Both require `--idempotency-key <key>`, a value you choose; the CLI never makes one
+for you. After a timeout or an unconfirmed answer, run the same command again with
+the same key, unchanged, so you are not charged twice.
+
+```bash
+political-comms balance add-funds --amount 50 --idempotency-key topup-2026-10-01 --yes
+
+# "purchase": true without "expected_total" is a price check: it buys nothing
+echo '{"domain":"example.org","purchase":true,"uses":{"email":true}}' > domain.json
+political-comms domains create --data-file domain.json
+
+# Add the quoted total to the file to buy
+echo '{"domain":"example.org","purchase":true,"uses":{"email":true},"expected_total":"12.00"}' > domain.json
+political-comms domains create --data-file domain.json --idempotency-key buy-example-org --yes
+```
+
+Adding a domain you already own (`"purpose": "link"` or `"app"`) charges the setup
+fee and needs `--yes`.
+
+### Another API host
+
+To use another API host, such as a white-label one, pass `--base-url <url>` or set
+`POLITICAL_COMMS_BASE_URL`. The flag wins; the default is
+`https://api.politicalcomms.com/v1`. Your API key is sent to that address, so use
+only a host you trust.
+
+A command that takes `--data-file <path>` reads the request body from that file,
+a JSON object with the fields the
+[API reference](https://docs.politicalcomms.com/api-reference/introduction)
+describes for the operation.
+
+The `email` lists also take `--organization-id`, as does `webhooks endpoints list`;
+`conversations list` takes `--reply-reaction`, `--reply-issue` and `--reply-leaning`.
+
+Creating and scheduling an email campaign, creating an email template, importing a
+contact file and changing suppressions are multi-step and belong in a script
+against the SDK.
 
 Message text with a public link shortener (such as bit.ly) or a link to a numeric
 IP address is refused with a 400. Your own tracking links and other links are not
@@ -132,6 +340,11 @@ body size, so a multi-megabyte email never floods the terminal.
 ```bash
 # Verify credentials
 npx @political-comms/cli auth check
+
+# Register a brand: save a free draft, then submit it, which charges the fee
+echo '{"company_name":"River City Committee"}' > brand.json
+npx @political-comms/cli brands create --data-file brand.json
+npx @political-comms/cli brands submit <brand id> --yes
 
 # Create a project
 npx @political-comms/cli projects create \
@@ -269,6 +482,10 @@ checks the flow.
 |------|-------------|
 | `--api-key <key>` | API key. Defaults to the `POLITICAL_COMMS_API_KEY` environment variable. |
 | `--json` | Print the raw JSON response instead of formatted text. |
+| `--data-file <path>` | Request body for a create or update command, a JSON object. |
+| `--yes` | Confirm a command that spends money, sends or deletes. |
+| `--idempotency-key <key>` | Makes a rerun of a write safe. Required to add funds or buy a domain. |
+| `--base-url <url>` | API address. Defaults to `POLITICAL_COMMS_BASE_URL`, else `https://api.politicalcomms.com/v1`. |
 | `-h, --help` | Show help. |
 
 ## Exit codes

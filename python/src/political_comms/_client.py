@@ -6,7 +6,7 @@ import random
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Callable, Iterator, Optional, Sequence, Union
 
 import httpx
 
@@ -42,7 +42,9 @@ class PoliticalCommsClient:
     retries. 429 responses are retried after waiting until the
     X-RateLimit-Reset timestamp; 500/502/503/504 are retried with exponential
     backoff and jitter (1s base, 60s cap, at most 5 attempts total);
-    400/401/403/404 are never retried.
+    400/401/403/404 are never retried. Calls that reach a registry, a carrier,
+    Campaign Verify or a card (the submits, PIN calls, buying numbers or a
+    domain, adding funds) are not retried on a 5xx.
     """
 
     def __init__(
@@ -93,6 +95,142 @@ class PoliticalCommsClient:
     def get_hierarchy(self, *, organization_id: Optional[str] = None) -> JsonDict:
         """GET /hierarchy"""
         return self._request("GET", "/hierarchy", query={"organizationId": organization_id})
+
+    def create_organization(
+        self,
+        name: str,
+        contact_first_name: str,
+        contact_last_name: str,
+        contact_email: str,
+        *,
+        organization_id: Optional[str] = None,
+        phone: Optional[str] = None,
+        support_email: Optional[str] = None,
+        billing_email: Optional[str] = None,
+        website: Optional[str] = None,
+        street: Optional[str] = None,
+        street2: Optional[str] = None,
+        city: Optional[str] = None,
+        state: Optional[str] = None,
+        postal_code: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /organizations
+
+        Creates a sub-organization. Free. It starts active with an empty balance; agreements,
+        business details and cards are completed in the app. Send an ``idempotency_key`` of your
+        own to retry safely across processes: two organizations may share a name. 403
+        ``ENTITLEMENT_REQUIRED`` without sub-organizations.
+        """
+        return self._request(
+            "POST",
+            "/organizations",
+            body=_compact(
+                {
+                    "organization_id": organization_id,
+                    "name": name,
+                    "contact_first_name": contact_first_name,
+                    "contact_last_name": contact_last_name,
+                    "contact_email": contact_email,
+                    "phone": phone,
+                    "support_email": support_email,
+                    "billing_email": billing_email,
+                    "website": website,
+                    "street": street,
+                    "street2": street2,
+                    "city": city,
+                    "state": state,
+                    "postal_code": postal_code,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def get_organization(self, id: str) -> JsonDict:
+        """GET /organizations/{id}
+
+        Contact details, status and branding. ``name`` here is ``display_name`` in
+        :meth:`list_organizations`.
+        """
+        return self._request("GET", f"/organizations/{id}")
+
+    def update_organization(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        contact_first_name: Optional[str] = None,
+        contact_last_name: Optional[str] = None,
+        contact_email: Optional[str] = None,
+        phone: Optional[str] = None,
+        support_email: Optional[str] = None,
+        billing_email: Optional[str] = None,
+        website: Optional[str] = None,
+        street: Optional[str] = None,
+        street2: Optional[str] = None,
+        city: Optional[str] = None,
+        state: Optional[str] = None,
+        postal_code: Optional[str] = None,
+        branding: Optional[JsonDict] = None,
+        clear: Optional[Sequence[str]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /organizations/{id}
+
+        Send only what changes, inside ``branding`` too, where a ``None`` value clears a key.
+        ``None`` leaves a field alone; name it in ``clear`` to send null and clear it.
+        """
+        return self._request(
+            "PATCH",
+            f"/organizations/{id}",
+            body=_patch(
+                {
+                    "name": name,
+                    "contact_first_name": contact_first_name,
+                    "contact_last_name": contact_last_name,
+                    "contact_email": contact_email,
+                    "phone": phone,
+                    "support_email": support_email,
+                    "billing_email": billing_email,
+                    "website": website,
+                    "street": street,
+                    "street2": street2,
+                    "city": city,
+                    "state": state,
+                    "postal_code": postal_code,
+                    "branding": branding,
+                },
+                clear,
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def list_organizations_page(
+        self,
+        *,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /organizations
+
+        One page of :meth:`list_organizations`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/organizations",
+            query={"limit": limit, "cursor": cursor},
+        )
+
+    def iter_organizations(
+        self,
+        *,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_organizations_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_organizations_page(limit=limit, cursor=cursor))
 
     # -- brands, campaigns, tracking domains, phone numbers -------------------
 
@@ -155,6 +293,760 @@ class PoliticalCommsClient:
             },
         )
 
+    def get_brand(self, id: str) -> JsonDict:
+        """GET /brands/{id}
+
+        One brand with its registry status, the reason for a refusal, and its vetting.
+        """
+        return self._request("GET", f"/brands/{id}")
+
+    def create_brand(
+        self,
+        company_name: str,
+        *,
+        organization_id: Optional[str] = None,
+        campaign_verify_request_id: Optional[str] = None,
+        display_name: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        vertical: Optional[str] = None,
+        ein: Optional[str] = None,
+        email: Optional[str] = None,
+        phone: Optional[str] = None,
+        first_name: Optional[str] = None,
+        last_name: Optional[str] = None,
+        website: Optional[str] = None,
+        street: Optional[str] = None,
+        city: Optional[str] = None,
+        state: Optional[str] = None,
+        postal_code: Optional[str] = None,
+        country: Optional[str] = None,
+        stock_symbol: Optional[str] = None,
+        stock_exchange: Optional[str] = None,
+        notes: Optional[str] = None,
+        test_numbers: Optional[Sequence[JsonDict]] = None,
+        seed_numbers: Optional[Sequence[JsonDict]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /brands
+
+        Saves a draft. Nothing is sent to the registry or charged: :meth:`submit_brand` does
+        both. With ``campaign_verify_request_id`` the token of that verified request is put on
+        the brand.
+        """
+        return self._request(
+            "POST",
+            "/brands",
+            body=_compact(
+                {
+                    "organization_id": organization_id,
+                    "campaign_verify_request_id": campaign_verify_request_id,
+                    "company_name": company_name,
+                    "display_name": display_name,
+                    "entity_type": entity_type,
+                    "vertical": vertical,
+                    "ein": ein,
+                    "email": email,
+                    "phone": phone,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "website": website,
+                    "street": street,
+                    "city": city,
+                    "state": state,
+                    "postal_code": postal_code,
+                    "country": country,
+                    "stock_symbol": stock_symbol,
+                    "stock_exchange": stock_exchange,
+                    "notes": notes,
+                    "test_numbers": _list(test_numbers),
+                    "seed_numbers": _list(seed_numbers),
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def update_brand(
+        self,
+        id: str,
+        *,
+        company_name: Optional[str] = None,
+        display_name: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        vertical: Optional[str] = None,
+        ein: Optional[str] = None,
+        email: Optional[str] = None,
+        phone: Optional[str] = None,
+        first_name: Optional[str] = None,
+        last_name: Optional[str] = None,
+        website: Optional[str] = None,
+        street: Optional[str] = None,
+        city: Optional[str] = None,
+        state: Optional[str] = None,
+        postal_code: Optional[str] = None,
+        country: Optional[str] = None,
+        stock_symbol: Optional[str] = None,
+        stock_exchange: Optional[str] = None,
+        notes: Optional[str] = None,
+        test_numbers: Optional[Sequence[JsonDict]] = None,
+        seed_numbers: Optional[Sequence[JsonDict]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /brands/{id}
+
+        Send only what changes. Once the registry has accepted the brand only ``email``,
+        ``phone``, ``website``, ``notes``, ``test_numbers`` and ``seed_numbers`` can change (409
+        ``BRAND_NOT_EDITABLE``).
+        """
+        return self._request(
+            "PATCH",
+            f"/brands/{id}",
+            body=_compact(
+                {
+                    "company_name": company_name,
+                    "display_name": display_name,
+                    "entity_type": entity_type,
+                    "vertical": vertical,
+                    "ein": ein,
+                    "email": email,
+                    "phone": phone,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "website": website,
+                    "street": street,
+                    "city": city,
+                    "state": state,
+                    "postal_code": postal_code,
+                    "country": country,
+                    "stock_symbol": stock_symbol,
+                    "stock_exchange": stock_exchange,
+                    "notes": notes,
+                    "test_numbers": _list(test_numbers),
+                    "seed_numbers": _list(seed_numbers),
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_brand(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /brands/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). 409
+        ``BRAND_IN_USE`` while it has campaigns, numbers or unfinished projects. The
+        registration fee is not refunded.
+        """
+        return self._request("DELETE", f"/brands/{id}", idempotency_key=idempotency_key)
+
+    def submit_brand(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """POST /brands/{id}/submit
+
+        CHARGES the brand registration fee and sends the brand to the registry. A refusal
+        (``status`` ``REGISTRATION_FAILED``) is refunded. The answer's ``charge`` says what the
+        call cost. 402 when the balance cannot cover it; 502 ``BRAND_REGISTRATION_UNCONFIRMED``
+        holds the fee, so submit again later.
+        """
+        return self._request(
+            "POST",
+            f"/brands/{id}/submit",
+            idempotency_key=idempotency_key,
+            retry_server_errors=False,
+        )
+
+    def vet_brand(
+        self,
+        id: str,
+        type: str,
+        *,
+        campaign_verify_token: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /brands/{id}/vet
+
+        ``type="external"`` orders a paid third-party vetting and CHARGES its fee.
+        ``type="existing"`` applies a ``campaign_verify_token`` at no charge.
+        """
+        return self._request(
+            "POST",
+            f"/brands/{id}/vet",
+            body=_compact({"type": type, "campaign_verify_token": campaign_verify_token}),
+            idempotency_key=idempotency_key,
+            retry_server_errors=False,
+        )
+
+    def get_campaign(self, id: str) -> JsonDict:
+        """GET /campaigns/{id}
+
+        ``status`` ``"active"`` means the registry accepted it; it can send once ``sendable`` is
+        true.
+        """
+        return self._request("GET", f"/campaigns/{id}")
+
+    def create_campaign(
+        self,
+        brand_id: str,
+        name: str,
+        use_case: str,
+        *,
+        organization_id: Optional[str] = None,
+        description: Optional[str] = None,
+        sample_messages: Optional[Sequence[str]] = None,
+        message_flow: Optional[str] = None,
+        help_message: Optional[str] = None,
+        optin_message: Optional[str] = None,
+        optout_message: Optional[str] = None,
+        declared_help_keywords: Optional[Sequence[str]] = None,
+        declared_optin_keywords: Optional[Sequence[str]] = None,
+        declared_optout_keywords: Optional[Sequence[str]] = None,
+        embedded_link: Optional[bool] = None,
+        embedded_phone: Optional[bool] = None,
+        number_pool: Optional[bool] = None,
+        age_gated: Optional[bool] = None,
+        direct_lending: Optional[bool] = None,
+        subscriber_optin: Optional[bool] = None,
+        subscriber_optout: Optional[bool] = None,
+        subscriber_help: Optional[bool] = None,
+        privacy_policy_link: Optional[str] = None,
+        terms_and_conditions_link: Optional[str] = None,
+        notes: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /campaigns
+
+        Saves a draft. Nothing is sent to the registry or charged: :meth:`submit_campaign` does
+        both.
+        """
+        return self._request(
+            "POST",
+            "/campaigns",
+            body=_compact(
+                {
+                    "organization_id": organization_id,
+                    "brand_id": brand_id,
+                    "name": name,
+                    "description": description,
+                    "use_case": use_case,
+                    "sample_messages": _list(sample_messages),
+                    "message_flow": message_flow,
+                    "help_message": help_message,
+                    "optin_message": optin_message,
+                    "optout_message": optout_message,
+                    "declared_help_keywords": _list(declared_help_keywords),
+                    "declared_optin_keywords": _list(declared_optin_keywords),
+                    "declared_optout_keywords": _list(declared_optout_keywords),
+                    "embedded_link": embedded_link,
+                    "embedded_phone": embedded_phone,
+                    "number_pool": number_pool,
+                    "age_gated": age_gated,
+                    "direct_lending": direct_lending,
+                    "subscriber_optin": subscriber_optin,
+                    "subscriber_optout": subscriber_optout,
+                    "subscriber_help": subscriber_help,
+                    "privacy_policy_link": privacy_policy_link,
+                    "terms_and_conditions_link": terms_and_conditions_link,
+                    "notes": notes,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def update_campaign(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        use_case: Optional[str] = None,
+        sample_messages: Optional[Sequence[str]] = None,
+        message_flow: Optional[str] = None,
+        help_message: Optional[str] = None,
+        optin_message: Optional[str] = None,
+        optout_message: Optional[str] = None,
+        declared_help_keywords: Optional[Sequence[str]] = None,
+        declared_optin_keywords: Optional[Sequence[str]] = None,
+        declared_optout_keywords: Optional[Sequence[str]] = None,
+        embedded_link: Optional[bool] = None,
+        embedded_phone: Optional[bool] = None,
+        number_pool: Optional[bool] = None,
+        age_gated: Optional[bool] = None,
+        direct_lending: Optional[bool] = None,
+        subscriber_optin: Optional[bool] = None,
+        subscriber_optout: Optional[bool] = None,
+        subscriber_help: Optional[bool] = None,
+        privacy_policy_link: Optional[str] = None,
+        terms_and_conditions_link: Optional[str] = None,
+        notes: Optional[str] = None,
+        optout_reply_prefix: Optional[str] = None,
+        optout_reply_suffix: Optional[str] = None,
+        optout_keywords: Optional[Sequence[str]] = None,
+        optin_reply_prefix: Optional[str] = None,
+        optin_reply_suffix: Optional[str] = None,
+        optin_keywords: Optional[Sequence[str]] = None,
+        clear: Optional[Sequence[str]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /campaigns/{id}
+
+        Send only what changes. What a campaign accepts depends on its status (409
+        ``CAMPAIGN_NOT_EDITABLE``); an approved one takes only ``notes`` and the STOP/START
+        reply settings. ``[]`` clears a keyword list. ``None`` leaves a field alone; name it in
+        ``clear`` to send null and clear it.
+        """
+        return self._request(
+            "PATCH",
+            f"/campaigns/{id}",
+            body=_patch(
+                {
+                    "name": name,
+                    "description": description,
+                    "use_case": use_case,
+                    "sample_messages": _list(sample_messages),
+                    "message_flow": message_flow,
+                    "help_message": help_message,
+                    "optin_message": optin_message,
+                    "optout_message": optout_message,
+                    "declared_help_keywords": _list(declared_help_keywords),
+                    "declared_optin_keywords": _list(declared_optin_keywords),
+                    "declared_optout_keywords": _list(declared_optout_keywords),
+                    "embedded_link": embedded_link,
+                    "embedded_phone": embedded_phone,
+                    "number_pool": number_pool,
+                    "age_gated": age_gated,
+                    "direct_lending": direct_lending,
+                    "subscriber_optin": subscriber_optin,
+                    "subscriber_optout": subscriber_optout,
+                    "subscriber_help": subscriber_help,
+                    "privacy_policy_link": privacy_policy_link,
+                    "terms_and_conditions_link": terms_and_conditions_link,
+                    "notes": notes,
+                    "optout_reply_prefix": optout_reply_prefix,
+                    "optout_reply_suffix": optout_reply_suffix,
+                    "optout_keywords": _list(optout_keywords),
+                    "optin_reply_prefix": optin_reply_prefix,
+                    "optin_reply_suffix": optin_reply_suffix,
+                    "optin_keywords": _list(optin_keywords),
+                },
+                clear,
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_campaign(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /campaigns/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). Only a
+        campaign the registry never took; end a registered one with :meth:`deactivate_campaign`.
+        """
+        return self._request("DELETE", f"/campaigns/{id}", idempotency_key=idempotency_key)
+
+    def submit_campaign(
+        self,
+        id: str,
+        *,
+        appeal_reason: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /campaigns/{id}/submit
+
+        CHARGES the activation fee and sends the campaign to the registry. A refusal leaves it
+        ``failed`` with ``status_reason`` and costs nothing; resubmit with a new
+        ``idempotency_key``. ``appeal_reason`` asks for another review of a refused registered
+        campaign, free.
+        """
+        return self._request(
+            "POST",
+            f"/campaigns/{id}/submit",
+            body=_compact({"appeal_reason": appeal_reason}),
+            idempotency_key=idempotency_key,
+            retry_server_errors=False,
+        )
+
+    def deactivate_campaign(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """POST /campaigns/{id}/deactivate
+
+        Ends a registered campaign: its numbers are released and the monthly fee stops. Nothing
+        is refunded and it cannot be undone.
+        """
+        return self._request("POST", f"/campaigns/{id}/deactivate", idempotency_key=idempotency_key)
+
+    def list_brands_page(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /brands
+
+        One page of :meth:`list_brands`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/brands",
+            query={"organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def iter_brands(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_brands_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_brands_page(organization_id=organization_id, limit=limit, cursor=cursor))
+
+    def list_campaigns_page(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /campaigns
+
+        One page of :meth:`list_campaigns`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/campaigns",
+            query={"organization_id": organization_id, "brand_id": brand_id, "limit": limit, "cursor": cursor},
+        )
+
+    def iter_campaigns(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_campaigns_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_campaigns_page(organization_id=organization_id, brand_id=brand_id, limit=limit, cursor=cursor))
+
+    def list_tracking_domains_page(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /tracking-domains
+
+        One page of :meth:`list_tracking_domains`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/tracking-domains",
+            query={"organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def iter_tracking_domains(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_tracking_domains_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_tracking_domains_page(organization_id=organization_id, limit=limit, cursor=cursor))
+
+    def list_phone_numbers_page(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        campaign_id: Optional[str] = None,
+        channel: Optional[str] = None,
+        owner_type: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /phone-numbers
+
+        One page of :meth:`list_phone_numbers`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/phone-numbers",
+            query={"organization_id": organization_id, "brand_id": brand_id, "campaign_id": campaign_id, "channel": channel, "owner_type": owner_type, "limit": limit, "cursor": cursor},
+        )
+
+    def iter_phone_numbers(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        campaign_id: Optional[str] = None,
+        channel: Optional[str] = None,
+        owner_type: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_phone_numbers_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_phone_numbers_page(organization_id=organization_id, brand_id=brand_id, campaign_id=campaign_id, channel=channel, owner_type=owner_type, limit=limit, cursor=cursor))
+
+    # -- campaign verify requests ----------------------------------------------
+
+    def list_campaign_verify_requests(
+        self,
+        *,
+        status: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /campaign-verify-requests
+
+        Newest first, for one organization (the key's own unless ``organization_id``). Keyset
+        paginated.
+        """
+        return self._request(
+            "GET",
+            "/campaign-verify-requests",
+            query={"status": status, "organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def get_campaign_verify_request(self, id: str) -> JsonDict:
+        """GET /campaign-verify-requests/{id}
+
+        One request with its status, expiry and tokens.
+        """
+        return self._request("GET", f"/campaign-verify-requests/{id}")
+
+    def create_campaign_verify_request(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        name: Optional[str] = None,
+        general_campaign_email: Optional[str] = None,
+        committee_type: Optional[str] = None,
+        campaign_locale: Optional[str] = None,
+        locality: Optional[str] = None,
+        city_county: Optional[str] = None,
+        tribal_location: Optional[str] = None,
+        fec_committee_id: Optional[str] = None,
+        committee_ein: Optional[str] = None,
+        campaign_website: Optional[str] = None,
+        filing_email: Optional[str] = None,
+        filing_phone_number: Optional[str] = None,
+        filing_url: Optional[str] = None,
+        filing_url_instructions: Optional[str] = None,
+        filing_address_line1: Optional[str] = None,
+        filing_address_line2: Optional[str] = None,
+        filing_city: Optional[str] = None,
+        filing_state: Optional[str] = None,
+        filing_zip: Optional[str] = None,
+        filing_country: Optional[str] = None,
+        verification_method: Optional[str] = None,
+        election_date: Optional[str] = None,
+        token: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /campaign-verify-requests
+
+        Either saves a draft (``name``, ``general_campaign_email``, ``committee_type`` and
+        ``campaign_locale``), or imports a verification issued elsewhere (``token`` and
+        ``brand_id`` only). Both are free.
+        """
+        return self._request(
+            "POST",
+            "/campaign-verify-requests",
+            body=_compact(
+                {
+                    "organization_id": organization_id,
+                    "name": name,
+                    "general_campaign_email": general_campaign_email,
+                    "committee_type": committee_type,
+                    "campaign_locale": campaign_locale,
+                    "locality": locality,
+                    "city_county": city_county,
+                    "tribal_location": tribal_location,
+                    "fec_committee_id": fec_committee_id,
+                    "committee_ein": committee_ein,
+                    "campaign_website": campaign_website,
+                    "filing_email": filing_email,
+                    "filing_phone_number": filing_phone_number,
+                    "filing_url": filing_url,
+                    "filing_url_instructions": filing_url_instructions,
+                    "filing_address_line1": filing_address_line1,
+                    "filing_address_line2": filing_address_line2,
+                    "filing_city": filing_city,
+                    "filing_state": filing_state,
+                    "filing_zip": filing_zip,
+                    "filing_country": filing_country,
+                    "verification_method": verification_method,
+                    "election_date": election_date,
+                    "token": token,
+                    "brand_id": brand_id,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def update_campaign_verify_request(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        general_campaign_email: Optional[str] = None,
+        committee_type: Optional[str] = None,
+        campaign_locale: Optional[str] = None,
+        locality: Optional[str] = None,
+        city_county: Optional[str] = None,
+        tribal_location: Optional[str] = None,
+        fec_committee_id: Optional[str] = None,
+        committee_ein: Optional[str] = None,
+        campaign_website: Optional[str] = None,
+        filing_email: Optional[str] = None,
+        filing_phone_number: Optional[str] = None,
+        filing_url: Optional[str] = None,
+        filing_url_instructions: Optional[str] = None,
+        filing_address_line1: Optional[str] = None,
+        filing_address_line2: Optional[str] = None,
+        filing_city: Optional[str] = None,
+        filing_state: Optional[str] = None,
+        filing_zip: Optional[str] = None,
+        filing_country: Optional[str] = None,
+        verification_method: Optional[str] = None,
+        election_date: Optional[str] = None,
+        clear: Optional[Sequence[str]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /campaign-verify-requests/{id}
+
+        Drafts only. ``None`` leaves a field alone; name it in ``clear`` to send null and clear
+        it.
+        """
+        return self._request(
+            "PATCH",
+            f"/campaign-verify-requests/{id}",
+            body=_patch(
+                {
+                    "name": name,
+                    "general_campaign_email": general_campaign_email,
+                    "committee_type": committee_type,
+                    "campaign_locale": campaign_locale,
+                    "locality": locality,
+                    "city_county": city_county,
+                    "tribal_location": tribal_location,
+                    "fec_committee_id": fec_committee_id,
+                    "committee_ein": committee_ein,
+                    "campaign_website": campaign_website,
+                    "filing_email": filing_email,
+                    "filing_phone_number": filing_phone_number,
+                    "filing_url": filing_url,
+                    "filing_url_instructions": filing_url_instructions,
+                    "filing_address_line1": filing_address_line1,
+                    "filing_address_line2": filing_address_line2,
+                    "filing_city": filing_city,
+                    "filing_state": filing_state,
+                    "filing_zip": filing_zip,
+                    "filing_country": filing_country,
+                    "verification_method": verification_method,
+                    "election_date": election_date,
+                },
+                clear,
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_campaign_verify_request(
+        self,
+        id: str,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """DELETE /campaign-verify-requests/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). A draft, or a
+        rejected or withdrawn request.
+        """
+        return self._request(
+            "DELETE",
+            f"/campaign-verify-requests/{id}",
+            idempotency_key=idempotency_key,
+        )
+
+    def submit_campaign_verify_request(
+        self,
+        id: str,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /campaign-verify-requests/{id}/submit
+
+        CHARGES the fee (at most once per draft) and sends the draft to Campaign Verify. On 502
+        ``CAMPAIGN_VERIFY_UNCONFIRMED`` the fee is held and the next submit is not charged
+        again.
+        """
+        return self._request(
+            "POST",
+            f"/campaign-verify-requests/{id}/submit",
+            idempotency_key=idempotency_key,
+            retry_server_errors=False,
+        )
+
+    def renew_campaign_verify_request(
+        self,
+        id: str,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /campaign-verify-requests/{id}/renew
+
+        Opens a free draft for the next election cycle from a verified request.
+        """
+        return self._request(
+            "POST",
+            f"/campaign-verify-requests/{id}/renew",
+            idempotency_key=idempotency_key,
+        )
+
+    def verify_campaign_verify_request_pin(
+        self,
+        id: str,
+        pin: str,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /campaign-verify-requests/{id}/verify-pin
+
+        Finishes a request with the PIN sent to the committee's filing contact.
+        """
+        return self._request(
+            "POST",
+            f"/campaign-verify-requests/{id}/verify-pin",
+            body=_compact({"pin": pin}),
+            idempotency_key=idempotency_key,
+            retry_server_errors=False,
+        )
+
+    def resend_campaign_verify_request_pin(
+        self,
+        id: str,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /campaign-verify-requests/{id}/resend-pin
+
+        Sends the PIN again to the filing contact. Limited to 3 calls in 10 minutes.
+        """
+        return self._request(
+            "POST",
+            f"/campaign-verify-requests/{id}/resend-pin",
+            idempotency_key=idempotency_key,
+            retry_server_errors=False,
+        )
+
     # -- toll-free verifications ----------------------------------------------
 
     def list_toll_free_verifications(
@@ -173,6 +1065,257 @@ class PoliticalCommsClient:
     def get_toll_free_verification(self, id: str) -> JsonDict:
         """GET /toll-free-verifications/{id}"""
         return self._request("GET", f"/toll-free-verifications/{id}")
+
+    def create_toll_free_verification(
+        self,
+        name: str,
+        *,
+        organization_id: Optional[str] = None,
+        phone_number_ids: Optional[Sequence[str]] = None,
+        org_type: Optional[str] = None,
+        use_case: Optional[str] = None,
+        message_volume: Optional[str] = None,
+        business_name: Optional[str] = None,
+        corporate_website: Optional[str] = None,
+        business_addr1: Optional[str] = None,
+        business_city: Optional[str] = None,
+        business_state: Optional[str] = None,
+        business_zip: Optional[str] = None,
+        business_contact_first_name: Optional[str] = None,
+        business_contact_last_name: Optional[str] = None,
+        business_contact_email: Optional[str] = None,
+        business_contact_phone: Optional[str] = None,
+        business_registration_number: Optional[str] = None,
+        business_registration_type: Optional[str] = None,
+        business_registration_country: Optional[str] = None,
+        use_case_summary: Optional[str] = None,
+        production_message_content: Optional[str] = None,
+        opt_in_workflow: Optional[str] = None,
+        doing_business_as: Optional[str] = None,
+        business_addr2: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        additional_information: Optional[str] = None,
+        opt_in_keywords: Optional[str] = None,
+        help_message_response: Optional[str] = None,
+        opt_in_confirmation_response: Optional[str] = None,
+        privacy_policy_url: Optional[str] = None,
+        terms_and_condition_url: Optional[str] = None,
+        isv_reseller: Optional[str] = None,
+        campaign_verify_token: Optional[str] = None,
+        opt_in_workflow_image_urls: Optional[Sequence[str]] = None,
+        age_gated_content: Optional[bool] = None,
+        notes: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /toll-free-verifications
+
+        Saves a draft. Free; nothing reaches the carrier until
+        :meth:`submit_toll_free_verification`.
+        """
+        return self._request(
+            "POST",
+            "/toll-free-verifications",
+            body=_compact(
+                {
+                    "organization_id": organization_id,
+                    "name": name,
+                    "phone_number_ids": _list(phone_number_ids),
+                    "org_type": org_type,
+                    "use_case": use_case,
+                    "message_volume": message_volume,
+                    "business_name": business_name,
+                    "corporate_website": corporate_website,
+                    "business_addr1": business_addr1,
+                    "business_city": business_city,
+                    "business_state": business_state,
+                    "business_zip": business_zip,
+                    "business_contact_first_name": business_contact_first_name,
+                    "business_contact_last_name": business_contact_last_name,
+                    "business_contact_email": business_contact_email,
+                    "business_contact_phone": business_contact_phone,
+                    "business_registration_number": business_registration_number,
+                    "business_registration_type": business_registration_type,
+                    "business_registration_country": business_registration_country,
+                    "use_case_summary": use_case_summary,
+                    "production_message_content": production_message_content,
+                    "opt_in_workflow": opt_in_workflow,
+                    "doing_business_as": doing_business_as,
+                    "business_addr2": business_addr2,
+                    "entity_type": entity_type,
+                    "additional_information": additional_information,
+                    "opt_in_keywords": opt_in_keywords,
+                    "help_message_response": help_message_response,
+                    "opt_in_confirmation_response": opt_in_confirmation_response,
+                    "privacy_policy_url": privacy_policy_url,
+                    "terms_and_condition_url": terms_and_condition_url,
+                    "isv_reseller": isv_reseller,
+                    "campaign_verify_token": campaign_verify_token,
+                    "opt_in_workflow_image_urls": _list(opt_in_workflow_image_urls),
+                    "age_gated_content": age_gated_content,
+                    "notes": notes,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def update_toll_free_verification(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        phone_number_ids: Optional[Sequence[str]] = None,
+        org_type: Optional[str] = None,
+        use_case: Optional[str] = None,
+        message_volume: Optional[str] = None,
+        business_name: Optional[str] = None,
+        corporate_website: Optional[str] = None,
+        business_addr1: Optional[str] = None,
+        business_city: Optional[str] = None,
+        business_state: Optional[str] = None,
+        business_zip: Optional[str] = None,
+        business_contact_first_name: Optional[str] = None,
+        business_contact_last_name: Optional[str] = None,
+        business_contact_email: Optional[str] = None,
+        business_contact_phone: Optional[str] = None,
+        business_registration_number: Optional[str] = None,
+        business_registration_type: Optional[str] = None,
+        business_registration_country: Optional[str] = None,
+        use_case_summary: Optional[str] = None,
+        production_message_content: Optional[str] = None,
+        opt_in_workflow: Optional[str] = None,
+        doing_business_as: Optional[str] = None,
+        business_addr2: Optional[str] = None,
+        entity_type: Optional[str] = None,
+        additional_information: Optional[str] = None,
+        opt_in_keywords: Optional[str] = None,
+        help_message_response: Optional[str] = None,
+        opt_in_confirmation_response: Optional[str] = None,
+        privacy_policy_url: Optional[str] = None,
+        terms_and_condition_url: Optional[str] = None,
+        isv_reseller: Optional[str] = None,
+        campaign_verify_token: Optional[str] = None,
+        opt_in_workflow_image_urls: Optional[Sequence[str]] = None,
+        age_gated_content: Optional[bool] = None,
+        notes: Optional[str] = None,
+        clear: Optional[Sequence[str]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /toll-free-verifications/{id}
+
+        Changes a draft, or corrects a refused verification. While the carrier holds it, and
+        once verified, only ``notes`` can change. ``None`` leaves a field alone; name it in
+        ``clear`` to send null and clear it.
+        """
+        return self._request(
+            "PATCH",
+            f"/toll-free-verifications/{id}",
+            body=_patch(
+                {
+                    "name": name,
+                    "phone_number_ids": _list(phone_number_ids),
+                    "org_type": org_type,
+                    "use_case": use_case,
+                    "message_volume": message_volume,
+                    "business_name": business_name,
+                    "corporate_website": corporate_website,
+                    "business_addr1": business_addr1,
+                    "business_city": business_city,
+                    "business_state": business_state,
+                    "business_zip": business_zip,
+                    "business_contact_first_name": business_contact_first_name,
+                    "business_contact_last_name": business_contact_last_name,
+                    "business_contact_email": business_contact_email,
+                    "business_contact_phone": business_contact_phone,
+                    "business_registration_number": business_registration_number,
+                    "business_registration_type": business_registration_type,
+                    "business_registration_country": business_registration_country,
+                    "use_case_summary": use_case_summary,
+                    "production_message_content": production_message_content,
+                    "opt_in_workflow": opt_in_workflow,
+                    "doing_business_as": doing_business_as,
+                    "business_addr2": business_addr2,
+                    "entity_type": entity_type,
+                    "additional_information": additional_information,
+                    "opt_in_keywords": opt_in_keywords,
+                    "help_message_response": help_message_response,
+                    "opt_in_confirmation_response": opt_in_confirmation_response,
+                    "privacy_policy_url": privacy_policy_url,
+                    "terms_and_condition_url": terms_and_condition_url,
+                    "isv_reseller": isv_reseller,
+                    "campaign_verify_token": campaign_verify_token,
+                    "opt_in_workflow_image_urls": _list(opt_in_workflow_image_urls),
+                    "age_gated_content": age_gated_content,
+                    "notes": notes,
+                },
+                clear,
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_toll_free_verification(
+        self,
+        id: str,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """DELETE /toll-free-verifications/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). Drafts only.
+        """
+        return self._request(
+            "DELETE",
+            f"/toll-free-verifications/{id}",
+            idempotency_key=idempotency_key,
+        )
+
+    def submit_toll_free_verification(
+        self,
+        id: str,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /toll-free-verifications/{id}/submit
+
+        Sends it to the carrier for review. Free. On 502 ``EXTERNAL_SERVICE_ERROR`` wait five
+        minutes and submit again.
+        """
+        return self._request(
+            "POST",
+            f"/toll-free-verifications/{id}/submit",
+            idempotency_key=idempotency_key,
+            retry_server_errors=False,
+        )
+
+    def list_toll_free_verifications_page(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /toll-free-verifications
+
+        One page of :meth:`list_toll_free_verifications`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/toll-free-verifications",
+            query={"organization_id": organization_id, "status": status, "limit": limit, "cursor": cursor},
+        )
+
+    def iter_toll_free_verifications(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_toll_free_verifications_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_toll_free_verifications_page(organization_id=organization_id, status=status, limit=limit, cursor=cursor))
 
     # -- contact lists ---------------------------------------------------------
 
@@ -207,7 +1350,7 @@ class PoliticalCommsClient:
 
     def import_contact_list(
         self,
-        source_url: str,
+        source_url: Optional[str],
         list_name: str,
         phone_column: Optional[str] = None,
         *,
@@ -223,6 +1366,8 @@ class PoliticalCommsClient:
         tag_names: Optional[Sequence[str]] = None,
         tags_column: Optional[str] = None,
         fire_triggers: Optional[bool] = None,
+        upload_id: Optional[str] = None,
+        field_mapping: Optional[Sequence[JsonDict]] = None,
         idempotency_key: Optional[str] = None,
     ) -> JsonDict:
         """POST /contact-lists/import
@@ -230,7 +1375,10 @@ class PoliticalCommsClient:
         The one list import. The server fetches ``source_url`` (https, 50 MB
         cap) and returns 202. Send ``phone_column``, ``email_column``, or
         both; the two must differ, and there is no automatic email column
-        detection. ``email_column`` needs email enabled for the organization
+        detection. Instead of ``source_url`` (pass ``None``) you can send
+        ``upload_id``, a file uploaded through :meth:`create_upload`.
+        ``field_mapping`` is the list of per-column mappings the API accepts.
+        ``email_column`` needs email enabled for the organization
         (403 ``ENTITLEMENT_REQUIRED``).
 
         ``purpose`` is ``"audience"`` (the default) or ``"do_not_contact"``,
@@ -270,6 +1418,8 @@ class PoliticalCommsClient:
         body = _compact(
             {
                 "source_url": source_url,
+                "upload_id": upload_id,
+                "field_mapping": _list(field_mapping),
                 "organization_id": organization_id,
                 "brand_id": brand_id,
                 "list_name": list_name,
@@ -331,6 +1481,256 @@ class PoliticalCommsClient:
         """
         return self._request("DELETE", f"/contact-lists/{id}", idempotency_key=idempotency_key)
 
+    def create_upload(
+        self,
+        filename: str,
+        content_type: str,
+        size_bytes: int,
+        *,
+        purpose: str = "contact_file",
+        organization_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /uploads
+
+        A one-time URL to upload a local file, for when you cannot host it at a public
+        ``source_url``. Free. Send the file's bytes to ``data["upload"]["url"]`` with its
+        ``method`` and every header given, without your API key, then pass ``data["id"]`` as
+        ``upload_id`` to :meth:`import_contact_list`. ``content_type`` is a CSV type such as
+        ``"text/csv"``. ``size_bytes`` must be exact, at most 500 MB.
+        """
+        return self._request(
+            "POST",
+            "/uploads",
+            body=_compact(
+                {
+                    "purpose": purpose,
+                    "filename": filename,
+                    "content_type": content_type,
+                    "size_bytes": size_bytes,
+                    "organization_id": organization_id,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def list_contact_list_members(
+        self,
+        id: str,
+        *,
+        channel: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /contact-lists/{id}/members
+
+        One page of the people on a list, with their mapped fields and ``opted_out``.
+        ``channel`` is ``"text"`` or ``"email"``. Returns personal data.
+        """
+        return self._request(
+            "GET",
+            f"/contact-lists/{id}/members",
+            query={"channel": channel, "limit": limit, "cursor": cursor},
+        )
+
+    def list_contact_lists_page(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        channel: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /contact-lists
+
+        One page of :meth:`list_contact_lists`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/contact-lists",
+            query={"organization_id": organization_id, "brand_id": brand_id, "channel": channel, "limit": limit, "cursor": cursor},
+        )
+
+    def iter_contact_lists(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        channel: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_contact_lists_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_contact_lists_page(organization_id=organization_id, brand_id=brand_id, channel=channel, limit=limit, cursor=cursor))
+
+    # -- people ----------------------------------------------------------------
+
+    def list_people(
+        self,
+        *,
+        phone: Optional[str] = None,
+        email: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /people
+
+        Looks up a person by exactly one of ``phone`` and ``email`` (400 otherwise). An empty
+        page means no record. Returns personal data.
+        """
+        return self._request(
+            "GET",
+            "/people",
+            query={"phone": phone, "email": email, "organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def list_person_timeline(
+        self,
+        id: str,
+        *,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /people/{id}/timeline
+
+        The texts and emails between one person and their organization, newest first.
+        """
+        return self._request(
+            "GET",
+            f"/people/{id}/timeline",
+            query={"limit": limit, "cursor": cursor},
+        )
+
+    # -- segments --------------------------------------------------------------
+
+    def list_segments(
+        self,
+        *,
+        channel: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /segments
+
+        Saved segments, newest first. Keyset paginated.
+        """
+        return self._request(
+            "GET",
+            "/segments",
+            query={"channel": channel, "organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def get_segment(self, id: str) -> JsonDict:
+        """GET /segments/{id}
+
+        One segment, with its rules, status and count.
+        """
+        return self._request("GET", f"/segments/{id}")
+
+    def create_segment(
+        self,
+        channel: str,
+        name: str,
+        rules: JsonDict,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        toll_free_verification_id: Optional[str] = None,
+        short_code_id: Optional[str] = None,
+        email_domain_id: Optional[str] = None,
+        auto_refresh: Optional[bool] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /segments
+
+        Saves a segment and builds it (``status`` ``"processing"`` until ``"ready"``).
+        ``channel`` is ``"text"`` or ``"email"``, and ``rules`` takes that channel's shape.
+        """
+        return self._request(
+            "POST",
+            "/segments",
+            body=_compact(
+                {
+                    "channel": channel,
+                    "organization_id": organization_id,
+                    "brand_id": brand_id,
+                    "toll_free_verification_id": toll_free_verification_id,
+                    "short_code_id": short_code_id,
+                    "rules": rules,
+                    "name": name,
+                    "email_domain_id": email_domain_id,
+                    "auto_refresh": auto_refresh,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def preview_segment(
+        self,
+        channel: str,
+        rules: JsonDict,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        toll_free_verification_id: Optional[str] = None,
+        short_code_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /segments/preview
+
+        Counts who the rules match now without saving. ``count`` is None when counting takes too
+        long.
+        """
+        return self._request(
+            "POST",
+            "/segments/preview",
+            body=_compact(
+                {
+                    "channel": channel,
+                    "organization_id": organization_id,
+                    "brand_id": brand_id,
+                    "toll_free_verification_id": toll_free_verification_id,
+                    "short_code_id": short_code_id,
+                    "rules": rules,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def update_segment(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        rules: Optional[JsonDict] = None,
+        auto_refresh: Optional[bool] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /segments/{id}
+
+        Renames a segment, or changes an email segment's rules (which rebuilds it). A text
+        segment takes only ``name``.
+        """
+        return self._request(
+            "PATCH",
+            f"/segments/{id}",
+            body=_compact({"name": name, "rules": rules, "auto_refresh": auto_refresh}),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_segment(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /segments/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). The people in
+        it stay on their lists.
+        """
+        return self._request("DELETE", f"/segments/{id}", idempotency_key=idempotency_key)
+
     # -- tags --------------------------------------------------------------------
     #
     # A tag labels a contact (a phone number or an email address). A tagged
@@ -341,7 +1741,7 @@ class PoliticalCommsClient:
         """GET /tags
 
         Every tag of one organization (the key's own unless ``organization_id``
-        names another it reaches), sorted by name; not paginated. Each tag has
+        names another it reaches), sorted by name; :meth:`list_tags_page` pages it. Each tag has
         ``kind`` ``"manual"`` or ``"activity"``; a manual tag's
         ``member_count`` is capped at 10000 (``member_count_capped``), and an
         activity tag's is ``None``. ``live_triggers`` lists the started
@@ -508,6 +1908,35 @@ class PoliticalCommsClient:
             idempotency_key=idempotency_key,
         )
 
+    def list_tags_page(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /tags
+
+        One page of :meth:`list_tags`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/tags",
+            query={"organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def iter_tags(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_tags_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_tags_page(organization_id=organization_id, limit=limit, cursor=cursor))
+
     # -- media -------------------------------------------------------------------
 
     def list_media(
@@ -647,6 +2076,37 @@ class PoliticalCommsClient:
         409 MEDIA_IN_USE with the referencing projects in the details.
         """
         return self._request("DELETE", f"/media/{id}", idempotency_key=idempotency_key)
+
+    def list_media_page(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /media
+
+        One page of :meth:`list_media`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/media",
+            query={"organization_id": organization_id, "brand_id": brand_id, "limit": limit, "cursor": cursor},
+        )
+
+    def iter_media(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_media_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_media_page(organization_id=organization_id, brand_id=brand_id, limit=limit, cursor=cursor))
 
     # -- projects -------------------------------------------------------------------
 
@@ -1432,6 +2892,140 @@ class PoliticalCommsClient:
         """
         return self._request("POST", f"/projects/{id}/copy", idempotency_key=idempotency_key)
 
+    def estimate_project(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        channel: Optional[str] = None,
+        protocol: Optional[str] = None,
+        message_text: Optional[str] = None,
+        media_ids: Optional[Sequence[str]] = None,
+        suppression_list_ids: Optional[Sequence[str]] = None,
+        tag_ids: Optional[Sequence[str]] = None,
+        require_tag_ids: Optional[Sequence[str]] = None,
+        suppression_tag_ids: Optional[Sequence[str]] = None,
+        link_tracking_enabled: Optional[bool] = None,
+        link_tracking_links: Optional[Sequence[JsonDict]] = None,
+        link_tracking_destination_url: Optional[str] = None,
+        link_tracking_domain_id: Optional[str] = None,
+        link_tracking_param_field: Optional[str] = None,
+        link_tracking_fallback_url: Optional[str] = None,
+        opt_out_footer_enabled: Optional[bool] = None,
+        variants: Optional[Sequence[JsonDict]] = None,
+        contact_list_ids: Optional[Sequence[str]] = None,
+        campaign_id: Optional[str] = None,
+        toll_free_verification_id: Optional[str] = None,
+        phone_number_ids: Optional[Sequence[str]] = None,
+        follow_ups: Optional[JsonDict] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /projects/estimate
+
+        What a broadcast would reach and cost, without creating it. Nothing is saved, sent or
+        charged. ``message_text`` and ``protocol`` are required unless ``variants`` is sent.
+        """
+        return self._request(
+            "POST",
+            "/projects/estimate",
+            body=_compact(
+                {
+                    "organization_id": organization_id,
+                    "channel": channel,
+                    "protocol": protocol,
+                    "message_text": message_text,
+                    "media_ids": _list(media_ids),
+                    "suppression_list_ids": _list(suppression_list_ids),
+                    "tag_ids": _list(tag_ids),
+                    "require_tag_ids": _list(require_tag_ids),
+                    "suppression_tag_ids": _list(suppression_tag_ids),
+                    "link_tracking_enabled": link_tracking_enabled,
+                    "link_tracking_links": _list(link_tracking_links),
+                    "link_tracking_destination_url": link_tracking_destination_url,
+                    "link_tracking_domain_id": link_tracking_domain_id,
+                    "link_tracking_param_field": link_tracking_param_field,
+                    "link_tracking_fallback_url": link_tracking_fallback_url,
+                    "opt_out_footer_enabled": opt_out_footer_enabled,
+                    "variants": _list(variants),
+                    "contact_list_ids": _list(contact_list_ids),
+                    "campaign_id": campaign_id,
+                    "toll_free_verification_id": toll_free_verification_id,
+                    "phone_number_ids": _list(phone_number_ids),
+                    "follow_ups": follow_ups,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def approve_project(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """POST /projects/{id}/approve
+
+        Approves a project that is ``awaiting_approval``; it moves to ``ready``. Never sends or
+        schedules.
+        """
+        return self._request("POST", f"/projects/{id}/approve", idempotency_key=idempotency_key)
+
+    def reject_project(
+        self,
+        id: str,
+        *,
+        reason: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /projects/{id}/reject
+
+        Sends a project that is ``awaiting_approval`` back to ``awaiting_test``.
+        """
+        return self._request(
+            "POST",
+            f"/projects/{id}/reject",
+            body=_compact({"reason": reason}),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_project(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /projects/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). Any status;
+        waiting messages are removed and cannot be restored. A 409 with ``details.complete``
+        false means delete again to finish.
+        """
+        return self._request("DELETE", f"/projects/{id}", idempotency_key=idempotency_key)
+
+    def list_projects_page(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        campaign_id: Optional[str] = None,
+        type: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: str = "start",
+    ) -> JsonDict:
+        """GET /projects
+
+        One page of :meth:`list_projects`.
+        Keyset paginated: the page is ``result["data"]["data"]`` with ``has_more`` and
+        ``next_cursor`` beside it. ``cursor`` is ``"start"`` for the first page, then the
+        previous ``next_cursor``. ``limit`` is 1 to 200. Never parse a cursor.
+        """
+        return self._request(
+            "GET",
+            "/projects",
+            query={"organization_id": organization_id, "brand_id": brand_id, "campaign_id": campaign_id, "type": type, "limit": limit, "cursor": cursor},
+        )
+
+    def iter_projects(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        campaign_id: Optional[str] = None,
+        type: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[JsonDict]:
+        """Every item of :meth:`list_projects_page`, fetched a page at a time (``limit`` per page)."""
+        return _walk(lambda cursor: self.list_projects_page(organization_id=organization_id, brand_id=brand_id, campaign_id=campaign_id, type=type, limit=limit, cursor=cursor))
+
     # -- conversations ----------------------------------------------------------
     #
     # A conversation is one thread between one of the organization's sending
@@ -1449,6 +3043,9 @@ class PoliticalCommsClient:
         include_test: Optional[bool] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
+        reply_reaction: Optional[str] = None,
+        reply_issue: Optional[str] = None,
+        reply_leaning: Optional[str] = None,
     ) -> JsonDict:
         """GET /conversations
 
@@ -1458,6 +3055,11 @@ class PoliticalCommsClient:
         date (midnight UTC) filtering on ``last_inbound_at`` (defaults to now minus 7 days; more than 90 days
         back is a 400). ``include_test`` defaults to False. There is no
         status filter; filter the results client side.
+
+        ``reply_reaction`` (such as ``"yes"``, ``"no"``, ``"question"`` or
+        ``"stop"``), ``reply_issue`` (such as ``"economy"`` or
+        ``"healthcare"``) and ``reply_leaning`` (``"support"``, ``"oppose"``,
+        ``"undecided"`` or ``"unclear"``) filter by what the replies say.
 
         Recommended for recovering inbound messages missed when a
         ``message.replied`` webhook endpoint was down: poll no more than once
@@ -1473,6 +3075,9 @@ class PoliticalCommsClient:
                 "include_test": include_test,
                 "limit": limit,
                 "cursor": cursor,
+                "reply_reaction": reply_reaction,
+                "reply_issue": reply_issue,
+                "reply_leaning": reply_leaning,
             },
         )
 
@@ -1531,6 +3136,33 @@ class PoliticalCommsClient:
             "POST",
             f"/conversations/{id}/messages",
             body=body,
+            idempotency_key=idempotency_key,
+        )
+
+    def update_conversation(
+        self,
+        conversation_id: str,
+        *,
+        add_tags: Optional[Sequence[str]] = None,
+        remove_tags: Optional[Sequence[str]] = None,
+        read: Optional[bool] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /conversations/{conversation_id}
+
+        Adds or removes inbox tags by name, or marks the thread read (``read=True``). Send at
+        least one. Never opts anyone in or out; opt-out tags are refused.
+        """
+        return self._request(
+            "PATCH",
+            f"/conversations/{conversation_id}",
+            body=_compact(
+                {
+                    "add_tags": _list(add_tags),
+                    "remove_tags": _list(remove_tags),
+                    "read": read,
+                }
+            ),
             idempotency_key=idempotency_key,
         )
 
@@ -1645,6 +3277,9 @@ class PoliticalCommsClient:
         max_segments: Optional[int] = None,
         project_id: Optional[str] = None,
         organization_id: Optional[str] = None,
+        brief: Optional[str] = None,
+        brand_colors: Optional[JsonDict] = None,
+        source_html: Optional[str] = None,
         idempotency_key: Optional[str] = None,
     ) -> JsonDict:
         """POST /generations
@@ -1654,7 +3289,20 @@ class PoliticalCommsClient:
         reply, once per idempotency key, so retry a 502 with the same
         ``idempotency_key``. ``kind="report_summary"`` (``project_id``) is
         free. Limited to 10 requests a minute per key.
+
+        ``kind="email_template"`` (``brief`` required; ``brand_colors`` with
+        ``primary``, ``secondary`` and ``accent``; ``source_html`` to revise an
+        email) answers ``kind``, ``subject``, ``preheader`` and ``html``, and is
+        charged one email draft only when it carries the email. It can take a
+        minute or two: it needs an ``idempotency_key`` of your own (the call
+        raises ``ValueError`` without one) and a client ``timeout`` above 100
+        seconds. A ``409 IDEMPOTENCY_CONFLICT`` (sent with a ``Retry-After``
+        header) means it is still being written: repeat the same request with
+        the same key to collect it. The client does not wait and repeat for you.
+        The key keeps its email for 30 days.
         """
+        if kind == "email_template" and not idempotency_key:
+            raise ValueError("An email needs an idempotency_key of your own")
         body = _compact(
             {
                 "kind": kind,
@@ -1664,9 +3312,462 @@ class PoliticalCommsClient:
                 "max_segments": max_segments,
                 "project_id": project_id,
                 "organization_id": organization_id,
+                "brief": brief,
+                "brand_colors": brand_colors,
+                "source_html": source_html,
             }
         )
         return self._request("POST", "/generations", body=body, idempotency_key=idempotency_key)
+
+    # -- phone numbers ---------------------------------------------------------
+
+    def list_available_phone_numbers(
+        self,
+        *,
+        type: Optional[str] = None,
+        area_code: Optional[str] = None,
+        state: Optional[str] = None,
+        city: Optional[str] = None,
+        contains: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> JsonDict:
+        """GET /phone-numbers/available
+
+        Numbers you can buy right now. ``type`` is ``"local"`` or ``"toll_free"``.
+        Limited to 100 searches a minute per key.
+        """
+        return self._request(
+            "GET",
+            "/phone-numbers/available",
+            query={
+                "type": type,
+                "area_code": area_code,
+                "state": state,
+                "city": city,
+                "contains": contains,
+                "limit": limit,
+            },
+        )
+
+    def create_phone_number(
+        self,
+        numbers: Sequence[str],
+        *,
+        campaign_id: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /phone-numbers
+
+        Buys up to 25 numbers in one all-or-nothing order, charged to the balance. Local
+        numbers take ``campaign_id``; toll-free numbers go without it. The same request with the
+        same ``idempotency_key`` answers the first order, so pass your own and repeat it after a
+        timeout. The client does not retry a 5xx on this call.
+        """
+        return self._request(
+            "POST",
+            "/phone-numbers",
+            body=_compact(
+                {
+                    "numbers": list(numbers),
+                    "campaign_id": campaign_id,
+                    "organization_id": organization_id,
+                }
+            ),
+            idempotency_key=idempotency_key,
+            retry_server_errors=False,
+        )
+
+    def get_phone_number(self, id: str) -> JsonDict:
+        """GET /phone-numbers/{id}"""
+        return self._request("GET", f"/phone-numbers/{id}")
+
+    def update_phone_number(
+        self,
+        id: str,
+        *,
+        description: Optional[str] = None,
+        campaign_id: Optional[str] = None,
+        parked: Optional[bool] = None,
+        shares: Optional[Sequence[JsonDict]] = None,
+        optout_reply_prefix: Optional[str] = None,
+        optout_reply_suffix: Optional[str] = None,
+        optout_keywords: Optional[Sequence[str]] = None,
+        optin_reply_prefix: Optional[str] = None,
+        optin_reply_suffix: Optional[str] = None,
+        optin_keywords: Optional[Sequence[str]] = None,
+        clear: Optional[Sequence[str]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /phone-numbers/{id}
+
+        Send only what changes; name ``description`` or a reply text in ``clear`` to clear it. ``shares``
+        (``organization_id`` and ``nickname`` each) replaces the whole list. ``campaign_id``, or
+        ``parked=False`` for toll-free, puts a parked number back into use and charges the rest
+        of the month.
+
+        The STOP and START reply text and keywords are for short codes only: sending one for
+        another number is a 400. ``[]`` clears a keyword list.
+        """
+        return self._request(
+            "PATCH",
+            f"/phone-numbers/{id}",
+            body=_patch(
+                {
+                    "description": description,
+                    "campaign_id": campaign_id,
+                    "parked": parked,
+                    "shares": _list(shares),
+                    "optout_reply_prefix": optout_reply_prefix,
+                    "optout_reply_suffix": optout_reply_suffix,
+                    "optout_keywords": _list(optout_keywords),
+                    "optin_reply_prefix": optin_reply_prefix,
+                    "optin_reply_suffix": optin_reply_suffix,
+                    "optin_keywords": _list(optin_keywords),
+                },
+                clear,
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_phone_number(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /phone-numbers/{id}
+
+        Gives the number back for good; nothing is refunded. Needs the delete permission.
+        """
+        return self._request("DELETE", f"/phone-numbers/{id}", idempotency_key=idempotency_key)
+
+    # -- balance, ledger and invoices ------------------------------------------
+
+    def get_balance(self, *, organization_id: Optional[str] = None) -> JsonDict:
+        """GET /balance
+
+        What an organization has to spend, its auto-recharge settings and saved cards.
+        """
+        return self._request("GET", "/balance", query={"organization_id": organization_id})
+
+    def update_balance(
+        self,
+        *,
+        enabled: Optional[bool] = None,
+        threshold: Optional[float] = None,
+        target: Optional[float] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /balance
+
+        Turns auto-recharge on or off, or changes its amounts. Needs ``public:billing`` and
+        ``public:write``.
+        """
+        return self._request(
+            "PATCH",
+            "/balance",
+            body={
+                "auto_recharge": _compact(
+                    {"enabled": enabled, "threshold": threshold, "target": target}
+                )
+            },
+            idempotency_key=idempotency_key,
+        )
+
+    def add_funds(self, amount: float, *, idempotency_key: str) -> JsonDict:
+        """POST /balance/add-funds
+
+        Charges the default saved card ``amount`` US dollars. Needs ``public:billing`` and
+        ``public:write``. After a timeout, a 502 ``PAYMENT_UNCONFIRMED`` or a 409
+        ``IDEMPOTENCY_CONFLICT`` the card may have been charged: send the same request again,
+        unchanged, with the same key; a new key could charge the card a second time. The client
+        does not retry a 5xx on this call.
+        """
+        if not idempotency_key:
+            raise ValueError("add_funds needs an idempotency_key of your own")
+        return self._request(
+            "POST",
+            "/balance/add-funds",
+            body={"amount": amount},
+            idempotency_key=idempotency_key,
+            retry_server_errors=False,
+        )
+
+    def list_ledger_entries(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        type: Optional[str] = None,
+        from_date: Optional[str] = None,
+        to_date: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /ledger
+
+        Charges, payments, refunds and adjustments, newest first. ``from_date`` and ``to_date``
+        are UTC days (``YYYY-MM-DD``, sent as ``from`` and ``to``). Keyset paginated: pass
+        ``next_cursor`` back as ``cursor`` until ``has_more`` is false.
+        """
+        return self._request(
+            "GET",
+            "/ledger",
+            query={
+                "organization_id": organization_id,
+                "type": type,
+                "from": from_date,
+                "to": to_date,
+                "limit": limit,
+                "cursor": cursor,
+            },
+        )
+
+    def list_invoices(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /invoices
+
+        Monthly invoices with a link to each PDF, newest first. Keyset paginated: pass
+        ``next_cursor`` back as ``cursor``.
+        """
+        return self._request(
+            "GET",
+            "/invoices",
+            query={"organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    # -- opt-outs --------------------------------------------------------------
+
+    def list_opt_outs(
+        self,
+        *,
+        phone: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        toll_free_verification_id: Optional[str] = None,
+        phone_number_id: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /opt-outs
+
+        The numbers your senders may not text. Keyset paginated: pass ``next_cursor`` back as
+        ``cursor``.
+        """
+        return self._request(
+            "GET",
+            "/opt-outs",
+            query={
+                "phone": phone,
+                "brand_id": brand_id,
+                "toll_free_verification_id": toll_free_verification_id,
+                "phone_number_id": phone_number_id,
+                "organization_id": organization_id,
+                "limit": limit,
+                "cursor": cursor,
+            },
+        )
+
+    def create_opt_out(
+        self,
+        *,
+        phone: Optional[str] = None,
+        brand_id: Optional[str] = None,
+        toll_free_verification_id: Optional[str] = None,
+        phone_number_id: Optional[str] = None,
+        conversation_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /opt-outs
+
+        Send ``phone`` with exactly one of ``brand_id``, ``toll_free_verification_id`` or
+        ``phone_number_id`` (a short code), or ``conversation_id`` alone. Safe to repeat.
+        """
+        return self._request(
+            "POST",
+            "/opt-outs",
+            body=_compact(
+                {
+                    "phone": phone,
+                    "brand_id": brand_id,
+                    "toll_free_verification_id": toll_free_verification_id,
+                    "phone_number_id": phone_number_id,
+                    "conversation_id": conversation_id,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_opt_out(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /opt-outs/{id}
+
+        Removes an opt-out your team added. One made by texting STOP is a 409
+        ``OPT_OUT_BY_REPLY``. Needs ``public:delete``.
+        """
+        return self._request("DELETE", f"/opt-outs/{id}", idempotency_key=idempotency_key)
+
+    def list_opt_out_groups(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /opt-out-groups
+
+        Groups with their members, in name order. Keyset paginated: pass ``next_cursor`` back
+        as ``cursor``.
+        """
+        return self._request(
+            "GET",
+            "/opt-out-groups",
+            query={"organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def create_opt_out_group(
+        self,
+        name: str,
+        *,
+        organization_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /opt-out-groups
+
+        Creates an empty group; add senders with :meth:`update_opt_out_group`.
+        """
+        return self._request(
+            "POST",
+            "/opt-out-groups",
+            body=_compact({"name": name, "organization_id": organization_id}),
+            idempotency_key=idempotency_key,
+        )
+
+    def update_opt_out_group(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        members: Optional[Sequence[JsonDict]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /opt-out-groups/{id}
+
+        ``members`` (``kind`` of ``brand``, ``toll_free`` or ``short_code``, and ``id``) is the
+        whole set; ``[]`` empties the group.
+        """
+        return self._request(
+            "PATCH",
+            f"/opt-out-groups/{id}",
+            body=_compact({"name": name, "members": _list(members)}),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_opt_out_group(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /opt-out-groups/{id}
+
+        Members stop sharing opt-outs; no opt-out is removed. Needs ``public:delete``.
+        """
+        return self._request("DELETE", f"/opt-out-groups/{id}", idempotency_key=idempotency_key)
+
+    # -- link and app domains --------------------------------------------------
+
+    def list_domains(
+        self,
+        *,
+        purpose: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /domains
+
+        ``purpose`` is ``"link"``, ``"app"`` or ``"registration"`` (names bought here); left out,
+        link and app domains. Keyset paginated: pass ``next_cursor`` back as ``cursor``.
+        """
+        return self._request(
+            "GET",
+            "/domains",
+            query={
+                "purpose": purpose,
+                "organization_id": organization_id,
+                "limit": limit,
+                "cursor": cursor,
+            },
+        )
+
+    def create_domain(
+        self,
+        domain: str,
+        *,
+        purpose: Optional[str] = None,
+        shared_with_sub_organizations: Optional[bool] = None,
+        purchase: Optional[bool] = None,
+        uses: Optional[JsonDict] = None,
+        expected_total: Optional[Union[str, float]] = None,
+        organization_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /domains
+
+        Adds a domain you own (``domain`` and ``purpose``; charges the setup fee), or buys one
+        (``purchase=True`` and ``uses``). A purchase without ``expected_total`` only answers the
+        price. With ``expected_total`` it buys and needs an ``idempotency_key`` of its own:
+        after a timeout, send the same body with the same key, which charges once. The client
+        does not retry a 5xx on a purchase.
+        """
+        buying = bool(purchase) and expected_total is not None
+        if buying and not idempotency_key:
+            raise ValueError("Buying a domain needs an idempotency_key of your own")
+        if purchase and not buying and idempotency_key is not None:
+            raise ValueError("A price check takes no idempotency_key: keep it for the purchase")
+        return self._request(
+            "POST",
+            "/domains",
+            body=_compact(
+                {
+                    "domain": domain,
+                    "purpose": purpose,
+                    "shared_with_sub_organizations": shared_with_sub_organizations,
+                    "purchase": purchase,
+                    "uses": uses,
+                    "expected_total": expected_total,
+                    "organization_id": organization_id,
+                }
+            ),
+            idempotency_key=idempotency_key,
+            retry_server_errors=not buying,
+        )
+
+    def get_domain(self, id: str) -> JsonDict:
+        """GET /domains/{id}"""
+        return self._request("GET", f"/domains/{id}")
+
+    def delete_domain(
+        self,
+        id: str,
+        *,
+        replacement_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """DELETE /domains/{id}
+
+        A link domain that unsent work still uses is a 409 ``DOMAIN_IN_USE`` until you pass
+        ``replacement_id``. Needs ``public:delete``.
+        """
+        return self._request(
+            "DELETE",
+            f"/domains/{id}",
+            query={"replacement_id": replacement_id},
+            idempotency_key=idempotency_key,
+        )
+
+    def verify_domain(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """POST /domains/{id}/verify
+
+        Checks DNS now. A repeated key replays the first answer for 24 hours, so leave
+        ``idempotency_key`` out for each new check.
+        """
+        return self._request("POST", f"/domains/{id}/verify", idempotency_key=idempotency_key)
 
     # -- analytics and billing -------------------------------------------------------
 
@@ -1732,14 +3833,181 @@ class PoliticalCommsClient:
             },
         )
 
+    # -- text templates --------------------------------------------------------
+
+    def list_text_templates(
+        self,
+        *,
+        type: Optional[str] = None,
+        search: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /text-templates
+
+        An organization's saved text scripts, newest first. Keyset paginated. ``type`` is
+        ``"broadcast"``, ``"survey_question"`` or ``"survey"``.
+        """
+        return self._request(
+            "GET",
+            "/text-templates",
+            query={"type": type, "search": search, "organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def get_text_template(self, id: str) -> JsonDict:
+        """GET /text-templates/{id}
+
+        One saved script.
+        """
+        return self._request("GET", f"/text-templates/{id}")
+
+    def create_text_template(
+        self,
+        type: str,
+        name: str,
+        content: JsonDict,
+        *,
+        organization_id: Optional[str] = None,
+        description: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /text-templates
+
+        Saves a script. Nothing is sent. ``type`` decides the shape of ``content``.
+        """
+        return self._request(
+            "POST",
+            "/text-templates",
+            body=_compact(
+                {
+                    "type": type,
+                    "organization_id": organization_id,
+                    "name": name,
+                    "description": description,
+                    "content": content,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def update_text_template(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        content: Optional[JsonDict] = None,
+        clear: Optional[Sequence[str]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /text-templates/{id}
+
+        Send only what changes; ``content`` replaces the whole stored content. ``None`` leaves a
+        field alone; name it in ``clear`` to send null and clear it.
+        """
+        return self._request(
+            "PATCH",
+            f"/text-templates/{id}",
+            body=_patch({"name": name, "description": description, "content": content}, clear),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_text_template(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /text-templates/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`).
+        """
+        return self._request("DELETE", f"/text-templates/{id}", idempotency_key=idempotency_key)
+
+    # -- prices and exports ----------------------------------------------------
+
+    def list_prices(
+        self,
+        *,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /prices
+
+        What one organization pays for each product (the key's own unless ``organization_id``).
+        """
+        return self._request(
+            "GET",
+            "/prices",
+            query={"organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def list_exports(
+        self,
+        *,
+        type: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /exports
+
+        Exports, newest first. Keyset paginated; no download links.
+        """
+        return self._request(
+            "GET",
+            "/exports",
+            query={"type": type, "organization_id": organization_id, "limit": limit, "cursor": cursor},
+        )
+
+    def get_export(self, id: str) -> JsonDict:
+        """GET /exports/{id}
+
+        One export; once ``completed`` it carries a ``download_url`` that works for five
+        minutes.
+        """
+        return self._request("GET", f"/exports/{id}")
+
+    def create_export(
+        self,
+        type: str,
+        *,
+        project_id: Optional[str] = None,
+        file: Optional[str] = None,
+        organization_id: Optional[str] = None,
+        from_date: Optional[str] = None,
+        to_date: Optional[str] = None,
+        email_campaign_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /exports
+
+        Asks for a CSV. Free. ``type`` is ``"project_results"`` (``project_id``, ``file``),
+        ``"ledger"`` (``organization_id``, ``from_date``, ``to_date``) or ``"email_recipients"``
+        (``email_campaign_id``). Poll :meth:`get_export` until ``completed``.
+        """
+        return self._request(
+            "POST",
+            "/exports",
+            body=_compact(
+                {
+                    "type": type,
+                    "project_id": project_id,
+                    "file": file,
+                    "organization_id": organization_id,
+                    "from": from_date,
+                    "to": to_date,
+                    "email_campaign_id": email_campaign_id,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
     # -- webhook endpoints -----------------------------------------------
     #
-    # Read-only: endpoints and their signing secret are created and edited in the
-    # dashboard. The list payload is {"data": [...], "has_more": bool, "next_cursor": str | None}.
+    # The signing secret comes back only from create and rotate. The list payload is {"data": [...], "has_more": bool, "next_cursor": str | None}.
 
     def list_webhook_endpoints(
         self,
         *,
+        organization_id: Optional[str] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
     ) -> JsonDict:
@@ -1747,12 +4015,112 @@ class PoliticalCommsClient:
         return self._request(
             "GET",
             "/webhook-endpoints",
-            query={"limit": limit, "cursor": cursor},
+            query={"organization_id": organization_id, "limit": limit, "cursor": cursor},
         )
 
     def get_webhook_endpoint(self, id: str) -> JsonDict:
         """GET /webhook-endpoints/{id}."""
         return self._request("GET", f"/webhook-endpoints/{id}")
+
+    def create_webhook_endpoint(
+        self,
+        name: str,
+        url: str,
+        *,
+        event_types: Optional[Sequence[str]] = None,
+        enabled: Optional[bool] = None,
+        organization_id: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /webhook-endpoints
+
+        The answer's ``secret`` signs every delivery and is shown only here. Without
+        ``event_types`` the endpoint gets ``message.sent``, ``message.delivered`` and
+        ``message.failed``. Other types: ``message.replied``, ``link.clicked``, ``email.sent``,
+        ``email.delivered``, ``email.opened``, ``email.clicked``, ``email.replied``,
+        ``email.failed``, ``email.bounced``, ``email.complained``, ``email.unsubscribed``,
+        ``contact_list.analyzed``, ``draft.status_changed``, ``conversation.status_changed``,
+        ``brand.status_changed``, ``campaign.status_changed``,
+        ``campaign_verify_request.status_changed``, ``toll_free_verification.status_changed``,
+        ``export.status_changed`` (its ``download_url`` is always null: read :meth:`get_export`).
+
+        The API does not replay this call by Idempotency-Key: a retry with the same ``name`` is
+        a 409, so list the endpoints and rotate the secret.
+        """
+        return self._request(
+            "POST",
+            "/webhook-endpoints",
+            body=_compact(
+                {
+                    "name": name,
+                    "url": url,
+                    "event_types": _list(event_types),
+                    "enabled": enabled,
+                    "organization_id": organization_id,
+                }
+            ),
+        )
+
+    def update_webhook_endpoint(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        url: Optional[str] = None,
+        event_types: Optional[Sequence[str]] = None,
+        enabled: Optional[bool] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /webhook-endpoints/{id}
+
+        Send only what changes; ``event_types`` replaces the whole list. ``enabled=True`` turns
+        a disabled endpoint back on.
+        """
+        return self._request(
+            "PATCH",
+            f"/webhook-endpoints/{id}",
+            body=_compact(
+                {
+                    "name": name,
+                    "url": url,
+                    "event_types": _list(event_types),
+                    "enabled": enabled,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_webhook_endpoint(
+        self,
+        id: str,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """DELETE /webhook-endpoints/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). Cannot be
+        restored.
+        """
+        return self._request("DELETE", f"/webhook-endpoints/{id}", idempotency_key=idempotency_key)
+
+    def rotate_webhook_endpoint_secret(self, id: str) -> JsonDict:
+        """POST /webhook-endpoints/{id}/rotate-secret
+
+        Replaces the signing secret, shown only in this response. The old one stops at once, and
+        every call makes a new one.
+        """
+        return self._request("POST", f"/webhook-endpoints/{id}/rotate-secret")
+
+    def test_webhook_endpoint(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """POST /webhook-endpoints/{id}/test
+
+        Queues one sample ``message.sent`` event (``is_test`` true) to this endpoint. Nothing is
+        texted or charged.
+        """
+        return self._request(
+            "POST",
+            f"/webhook-endpoints/{id}/test",
+            idempotency_key=idempotency_key,
+        )
 
     # -- email ------------------------------------------------------------
     #
@@ -1764,6 +4132,7 @@ class PoliticalCommsClient:
     def list_email_domains(
         self,
         *,
+        organization_id: Optional[str] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
         search: Optional[str] = None,
@@ -1772,16 +4141,21 @@ class PoliticalCommsClient:
         return self._request(
             "GET",
             "/email/domains",
-            query={"limit": limit, "cursor": cursor, "search": search},
+            query={
+                "organization_id": organization_id,
+                "limit": limit,
+                "cursor": cursor,
+                "search": search,
+            },
         )
 
     def get_email_domain(self, id: str) -> JsonDict:
         """GET /email/domains/{id}."""
         return self._request("GET", f"/email/domains/{id}")
 
-    def list_email_senders(self) -> JsonDict:
+    def list_email_senders(self, *, organization_id: Optional[str] = None) -> JsonDict:
         """GET /email/senders. Not paginated."""
-        return self._request("GET", "/email/senders")
+        return self._request("GET", "/email/senders", query={"organization_id": organization_id})
 
     def get_email_sender(self, id: str) -> JsonDict:
         """GET /email/senders/{id}."""
@@ -1873,6 +4247,7 @@ class PoliticalCommsClient:
     def list_email_campaigns(
         self,
         *,
+        organization_id: Optional[str] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
         status: Optional[str] = None,
@@ -1883,6 +4258,7 @@ class PoliticalCommsClient:
             "GET",
             "/email/campaigns",
             query={
+                "organization_id": organization_id,
                 "limit": limit,
                 "cursor": cursor,
                 "status": status,
@@ -1923,9 +4299,12 @@ class PoliticalCommsClient:
         require_tag_ids: Optional[Sequence[str]] = None,
         suppression_tag_ids: Optional[Sequence[str]] = None,
         skip_days: Optional[Sequence[str]] = None,
+        segment_id: Optional[str] = None,
         idempotency_key: Optional[str] = None,
     ) -> JsonDict:
         """POST /email/campaigns.
+
+        ``segment_id`` sends to a saved segment that is ``ready``.
 
         ``trigger`` makes this a triggered campaign: no list, recipients arrive
         when the trigger fires (``{"source": "api" | "donation" | "event" |
@@ -2013,7 +4392,7 @@ class PoliticalCommsClient:
                     "require_tag_ids": _list(require_tag_ids),
                     "suppression_tag_ids": _list(suppression_tag_ids),
                     "skip_days": _list(skip_days),
-                "skip_days": _list(skip_days),
+                    "segment_id": segment_id,
                 }
             ),
             idempotency_key=idempotency_key,
@@ -2154,6 +4533,7 @@ class PoliticalCommsClient:
     def list_email_templates(
         self,
         *,
+        organization_id: Optional[str] = None,
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
         search: Optional[str] = None,
@@ -2162,7 +4542,12 @@ class PoliticalCommsClient:
         return self._request(
             "GET",
             "/email/templates",
-            query={"limit": limit, "cursor": cursor, "search": search},
+            query={
+                "organization_id": organization_id,
+                "limit": limit,
+                "cursor": cursor,
+                "search": search,
+            },
         )
 
     def get_email_template(self, id: str) -> JsonDict:
@@ -2202,6 +4587,317 @@ class PoliticalCommsClient:
             idempotency_key=idempotency_key,
         )
 
+    # -- email domains, senders and campaign authoring -------------------------
+
+    def create_email_domain(
+        self,
+        domain: str,
+        *,
+        organization_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /email/domains
+
+        Adds a sending domain. Free. ``dns_records`` are generated shortly after; publish them,
+        then :meth:`verify_email_domain`.
+        """
+        return self._request(
+            "POST",
+            "/email/domains",
+            body=_compact({"domain": domain, "organization_id": organization_id}),
+            idempotency_key=idempotency_key,
+        )
+
+    def verify_email_domain(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """POST /email/domains/{id}/verify
+
+        Checks DNS now. Read ``status``: ``active`` means it can send.
+        """
+        return self._request("POST", f"/email/domains/{id}/verify", idempotency_key=idempotency_key)
+
+    def delete_email_domain(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /email/domains/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). 409 while it
+        has senders.
+        """
+        return self._request("DELETE", f"/email/domains/{id}", idempotency_key=idempotency_key)
+
+    def create_email_sender(
+        self,
+        email_domain_id: str,
+        from_local_part: str,
+        from_name: str,
+        reply_to: str,
+        *,
+        physical_address: Optional[str] = None,
+        disclaimer: Optional[str] = None,
+        disclaimer_required: Optional[bool] = None,
+        authorized_by_candidate: Optional[bool] = None,
+        organization_id: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /email/senders
+
+        Creates a ``draft`` sender; turn it on with ``update_email_sender(id,
+        status="active")``.
+        """
+        return self._request(
+            "POST",
+            "/email/senders",
+            body=_compact(
+                {
+                    "email_domain_id": email_domain_id,
+                    "from_local_part": from_local_part,
+                    "from_name": from_name,
+                    "reply_to": reply_to,
+                    "physical_address": physical_address,
+                    "disclaimer": disclaimer,
+                    "disclaimer_required": disclaimer_required,
+                    "authorized_by_candidate": authorized_by_candidate,
+                    "organization_id": organization_id,
+                }
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def update_email_sender(
+        self,
+        id: str,
+        *,
+        from_name: Optional[str] = None,
+        reply_to: Optional[str] = None,
+        physical_address: Optional[str] = None,
+        disclaimer: Optional[str] = None,
+        disclaimer_required: Optional[bool] = None,
+        authorized_by_candidate: Optional[bool] = None,
+        status: Optional[str] = None,
+        clear: Optional[Sequence[str]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /email/senders/{id}
+
+        Send only what changes; ``status`` (``"active"`` or ``"paused"``) is sent on its own.
+        ``None`` leaves a field alone; name it in ``clear`` to send null and clear it.
+        """
+        return self._request(
+            "PATCH",
+            f"/email/senders/{id}",
+            body=_patch(
+                {
+                    "from_name": from_name,
+                    "reply_to": reply_to,
+                    "physical_address": physical_address,
+                    "disclaimer": disclaimer,
+                    "disclaimer_required": disclaimer_required,
+                    "authorized_by_candidate": authorized_by_candidate,
+                    "status": status,
+                },
+                clear,
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_email_sender(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /email/senders/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). Cannot be
+        restored.
+        """
+        return self._request("DELETE", f"/email/senders/{id}", idempotency_key=idempotency_key)
+
+    def update_email_campaign(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        sender_identity_id: Optional[str] = None,
+        list_ids: Optional[Sequence[str]] = None,
+        suppression_list_ids: Optional[Sequence[str]] = None,
+        template_id: Optional[str] = None,
+        subject: Optional[str] = None,
+        preheader: Optional[str] = None,
+        html: Optional[str] = None,
+        source_code: Optional[str] = None,
+        refcode: Optional[str] = None,
+        append_utm: Optional[bool] = None,
+        is_repermission: Optional[bool] = None,
+        tracking_domain_id: Optional[str] = None,
+        require_approval: Optional[bool] = None,
+        timezone: Optional[str] = None,
+        sequence_send_time: Optional[str] = None,
+        skip_days: Optional[Sequence[str]] = None,
+        sequence: Optional[JsonDict] = None,
+        trigger: Optional[JsonDict] = None,
+        tag_ids: Optional[Sequence[str]] = None,
+        require_tag_ids: Optional[Sequence[str]] = None,
+        suppression_tag_ids: Optional[Sequence[str]] = None,
+        segment_id: Optional[str] = None,
+        clear: Optional[Sequence[str]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /email/campaigns/{id}
+
+        Send only what changes. A change to the message, sender or audience needs a new test
+        send and clears an approval; read ``status`` in the answer. ``[]`` clears a list.
+        ``None`` leaves a field alone; name it in ``clear`` to send null and clear it.
+        """
+        return self._request(
+            "PATCH",
+            f"/email/campaigns/{id}",
+            body=_patch(
+                {
+                    "name": name,
+                    "sender_identity_id": sender_identity_id,
+                    "list_ids": _list(list_ids),
+                    "suppression_list_ids": _list(suppression_list_ids),
+                    "template_id": template_id,
+                    "subject": subject,
+                    "preheader": preheader,
+                    "html": html,
+                    "source_code": source_code,
+                    "refcode": refcode,
+                    "append_utm": append_utm,
+                    "is_repermission": is_repermission,
+                    "tracking_domain_id": tracking_domain_id,
+                    "require_approval": require_approval,
+                    "timezone": timezone,
+                    "sequence_send_time": sequence_send_time,
+                    "skip_days": _list(skip_days),
+                    "sequence": sequence,
+                    "trigger": trigger,
+                    "tag_ids": _list(tag_ids),
+                    "require_tag_ids": _list(require_tag_ids),
+                    "suppression_tag_ids": _list(suppression_tag_ids),
+                    "segment_id": segment_id,
+                },
+                clear,
+            ),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_email_campaign(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /email/campaigns/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`). 409 while
+        compiling or sending.
+        """
+        return self._request("DELETE", f"/email/campaigns/{id}", idempotency_key=idempotency_key)
+
+    def copy_email_campaign(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """POST /email/campaigns/{id}/copy
+
+        A new draft with the same content, sender and settings; the audience and schedule are
+        not copied.
+        """
+        return self._request("POST", f"/email/campaigns/{id}/copy", idempotency_key=idempotency_key)
+
+    def approve_email_campaign(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """POST /email/campaigns/{id}/approve
+
+        Approves a campaign that is ``awaiting_approval``; schedule it next.
+        """
+        return self._request(
+            "POST",
+            f"/email/campaigns/{id}/approve",
+            idempotency_key=idempotency_key,
+        )
+
+    def test_email_campaign(
+        self,
+        id: str,
+        to: Sequence[str],
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /email/campaigns/{id}/test
+
+        SENDS real, charged email to 1 to 5 addresses. Every campaign needs a test of its
+        current content before scheduling.
+        """
+        return self._request(
+            "POST",
+            f"/email/campaigns/{id}/test",
+            body=_compact({"to": _list(to)}),
+            idempotency_key=idempotency_key,
+        )
+
+    def list_email_campaign_recipients(
+        self,
+        id: str,
+        *,
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> JsonDict:
+        """GET /email/campaigns/{id}/recipients
+
+        Each recipient and what happened, newest first. ``status`` ``"not_sent"`` lists who was
+        never sent it. Keyset paginated.
+        """
+        return self._request(
+            "GET",
+            f"/email/campaigns/{id}/recipients",
+            query={"limit": limit, "cursor": cursor, "status": status},
+        )
+
+    def get_email_campaign_report(self, id: str, *, sections: Optional[str] = None) -> JsonDict:
+        """GET /email/campaigns/{id}/report
+
+        Totals, plus any of ``links``, ``bounces``, ``complaints``, ``timeline`` named in the
+        comma-separated ``sections``.
+        """
+        return self._request("GET", f"/email/campaigns/{id}/report", query={"sections": sections})
+
+    def update_email_template(
+        self,
+        id: str,
+        *,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        content: Optional[JsonDict] = None,
+        clear: Optional[Sequence[str]] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """PATCH /email/templates/{id}
+
+        Send only what changes; ``content`` replaces the whole stored body. ``None`` leaves a
+        field alone; name it in ``clear`` to send null and clear it.
+        """
+        return self._request(
+            "PATCH",
+            f"/email/templates/{id}",
+            body=_patch({"name": name, "description": description, "content": content}, clear),
+            idempotency_key=idempotency_key,
+        )
+
+    def delete_email_template(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
+        """DELETE /email/templates/{id}
+
+        Needs an API key with the `public:delete` permission (and `public:write`).
+        """
+        return self._request("DELETE", f"/email/templates/{id}", idempotency_key=idempotency_key)
+
+    def test_email_template(
+        self,
+        id: str,
+        to: Sequence[str],
+        sender_identity_id: str,
+        *,
+        idempotency_key: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /email/templates/{id}/test
+
+        SENDS real, charged email with sample merge data to 1 to 5 addresses, from an ``active``
+        sender.
+        """
+        return self._request(
+            "POST",
+            f"/email/templates/{id}/test",
+            body=_compact({"to": _list(to), "sender_identity_id": sender_identity_id}),
+            idempotency_key=idempotency_key,
+        )
+
     def _request(
         self,
         method: str,
@@ -2210,9 +4906,15 @@ class PoliticalCommsClient:
         query: Optional[dict[str, Optional[Union[str, int]]]] = None,
         body: Optional[JsonDict] = None,
         idempotency_key: Optional[str] = None,
+        retry_server_errors: bool = True,
     ) -> JsonDict:
         return self._send(
-            method, path, query=query, body=body, idempotency_key=idempotency_key
+            method,
+            path,
+            query=query,
+            body=body,
+            idempotency_key=idempotency_key,
+            retry_server_errors=retry_server_errors,
         ).json()
 
     def _send(
@@ -2224,8 +4926,14 @@ class PoliticalCommsClient:
         body: Optional[JsonDict] = None,
         idempotency_key: Optional[str] = None,
         accept: Optional[str] = None,
+        retry_server_errors: bool = True,
     ) -> httpx.Response:
-        """Send with retries; return the successful response or raise PoliticalCommsError."""
+        """Send with retries; return the successful response or raise PoliticalCommsError.
+
+        ``retry_server_errors`` is False for the calls that reach a registry, a carrier,
+        Campaign Verify or a card: the first 5xx says what to do next, a later answer can
+        hide it, and a repeated PIN request messages the contact again.
+        """
         params = {k: v for k, v in (query or {}).items() if v is not None}
         headers: dict[str, str] = {"X-API-Key": self._api_key}
         if accept is not None:
@@ -2266,7 +4974,7 @@ class PoliticalCommsClient:
                     time.sleep(self._rate_limit_delay(response, attempt))
                     attempt += 1
                     continue
-                if response.status_code in RETRYABLE_STATUS:
+                if retry_server_errors and response.status_code in RETRYABLE_STATUS:
                     time.sleep(_backoff_delay(attempt))
                     attempt += 1
                     continue
@@ -2327,11 +5035,32 @@ def _refuse(args: JsonDict, why: str) -> None:
         raise ValueError(f"{why}: remove {', '.join(sent)}")
 
 
+def _walk(fetch: Callable[[str], JsonDict]) -> Iterator[JsonDict]:
+    """Yield every item of a paged list, following ``next_cursor`` from ``"start"``."""
+    cursor: Optional[str] = "start"
+    while cursor:
+        page = fetch(cursor)["data"]
+        yield from page["data"]
+        cursor = page["next_cursor"] if page["has_more"] else None
+
+
+def _patch(fields: JsonDict, clear: Optional[Sequence[str]]) -> JsonDict:
+    """A PATCH body: omitted fields are dropped, and each name in ``clear`` is sent as null."""
+    body = _compact(fields)
+    for name in clear or ():
+        if name not in fields:
+            raise ValueError(f"Unknown field in clear: {name}")
+        if name in body:
+            raise ValueError(f"Pass {name} or clear it, not both")
+        body[name] = None
+    return body
+
+
 def _compact(mapping: JsonDict) -> JsonDict:
     return {k: v for k, v in mapping.items() if v is not None}
 
 
-def _list(values: Optional[Sequence[str]]) -> Optional[list[str]]:
+def _list(values: Optional[Sequence[Any]]) -> Optional[list[Any]]:
     """A list for the JSON body; ``None`` stays omitted, while ``[]`` is sent so it can clear a field."""
     return None if values is None else list(values)
 

@@ -77,9 +77,64 @@ A test does not send to or charge for a number that has opted out: the response 
 
 A test, or any send, can also target a test phone number such as `+12025550101` (any number ending 555-0100 through 555-0199) to get a fixed delivered or failed outcome without texting a real phone. See [Test phone numbers](https://docs.politicalcomms.com/api-reference/testing).
 
-One method exists per API operation, in snake_case: `list_organizations`, `get_hierarchy`, `list_brands`, `list_campaigns`, `get_campaign_throughput`, `list_tracking_domains`, `list_phone_numbers`, `list_webhook_endpoints`, `get_webhook_endpoint`, `list_toll_free_verifications`, `get_toll_free_verification`, `list_contact_lists`, `get_contact_list`, `import_contact_list`, `analyze_contact_list`, `download_contact_list`, `delete_contact_list`, `list_tags`, `create_tag`, `rename_tag`, `delete_tag`, `add_tag_contacts`, `remove_tag_contacts`, `tag_contacts`, `untag_contacts`, `list_media`, `import_media`, `create_contact_card`, `create_calendar_invite`, `get_media`, `delete_media`, `list_projects`, `create_project`, `get_all_project_stats`, `get_project`, `update_project`, `get_project_stats`, `get_project_survey_results`, `get_project_throughput`, `get_project_send_check`, `list_project_recipients`, `test_project`, `schedule_project`, `unschedule_project`, `pause_project`, `start_project`, `end_project`, `add_project_recipient`, `create_project_hook`, `copy_project`, `list_conversations`, `get_conversation`, `list_conversation_messages`, `reply_to_conversation`, `get_message_stats`, `get_ledger_usage`, `get_ledger_usage_by_initiator`.
+One method exists per API operation, in snake_case: `list_organizations`, `get_hierarchy`, `list_brands`, `list_campaigns`, `get_campaign_throughput`, `list_tracking_domains`, `list_phone_numbers`, `list_webhook_endpoints`, `get_webhook_endpoint`, `list_toll_free_verifications`, `get_toll_free_verification`, `list_contact_lists`, `get_contact_list`, `import_contact_list`, `analyze_contact_list`, `download_contact_list`, `delete_contact_list`, `list_tags`, `create_tag`, `rename_tag`, `delete_tag`, `add_tag_contacts`, `remove_tag_contacts`, `tag_contacts`, `untag_contacts`, `list_media`, `import_media`, `create_contact_card`, `create_calendar_invite`, `get_media`, `delete_media`, `list_projects`, `create_project`, `get_all_project_stats`, `get_project`, `update_project`, `get_project_stats`, `get_project_survey_results`, `get_project_throughput`, `get_project_send_check`, `list_project_recipients`, `test_project`, `schedule_project`, `unschedule_project`, `pause_project`, `start_project`, `end_project`, `add_project_recipient`, `create_project_hook`, `copy_project`, `list_conversations`, `get_conversation`, `list_conversation_messages`, `reply_to_conversation`, `get_message_stats`, `get_ledger_usage`, `get_ledger_usage_by_initiator`, `list_drafts`, `get_draft`, `submit_draft`, `approve_draft`, `reject_draft`, `create_generation`, `get_project_report`.
+
+Also: `create_organization`, `get_organization`, `update_organization`, `get_brand`, `create_brand`, `update_brand`, `delete_brand`, `submit_brand`, `vet_brand`, `get_campaign`, `create_campaign`, `update_campaign`, `delete_campaign`, `submit_campaign`, `deactivate_campaign`, `list_campaign_verify_requests`, `get_campaign_verify_request`, `create_campaign_verify_request`, `update_campaign_verify_request`, `delete_campaign_verify_request`, `submit_campaign_verify_request`, `renew_campaign_verify_request`, `verify_campaign_verify_request_pin`, `resend_campaign_verify_request_pin`, `create_toll_free_verification`, `update_toll_free_verification`, `delete_toll_free_verification`, `submit_toll_free_verification`, `create_upload`, `list_contact_list_members`, `list_people`, `list_person_timeline`, `list_segments`, `get_segment`, `create_segment`, `preview_segment`, `update_segment`, `delete_segment`, `estimate_project`, `approve_project`, `reject_project`, `delete_project`, `update_conversation`, `list_text_templates`, `get_text_template`, `create_text_template`, `update_text_template`, `delete_text_template`, `list_prices`, `list_exports`, `get_export`, `create_export`, `create_webhook_endpoint`, `update_webhook_endpoint`, `delete_webhook_endpoint`, `rotate_webhook_endpoint_secret`, `test_webhook_endpoint`. The email methods are under [Email](#email).
+
+## Paging the longer lists
+
+`list_organizations`, `list_brands`, `list_campaigns`, `list_tracking_domains`,
+`list_phone_numbers`, `list_toll_free_verifications`, `list_contact_lists`, `list_tags`,
+`list_media` and `list_projects` return the whole list. Each also has a `_page` method
+(keyset paginated, `cursor="start"` for the first page) and an `iter_` method that walks
+every page.
+
+```python
+page = client.list_brands_page(limit=50)["data"]  # {"data", "has_more", "next_cursor"}
+for project in client.iter_projects(type="broadcast"):
+    print(project["name"])
+```
+
+## Changing and clearing fields
+
+Update methods send only the arguments you pass. To clear a field that can be empty, name it
+in `clear`:
+
+```python
+client.update_organization("org_123", website="https://example.org", clear=["street2"])
+```
+
+## Spending and sending
+
+`submit_brand`, `vet_brand` (`external`), `submit_campaign` and `submit_campaign_verify_request`
+charge a fee from the organization's balance. `test_email_campaign` and `test_email_template`
+send real, charged email. Each takes an optional `idempotency_key`.
 
 Every method returns the parsed JSON response, a dict of the form `{"success": True, "data": ...}`.
+
+## Numbers, balance, opt-outs and domains
+
+```python
+available = client.list_available_phone_numbers(type="local", area_code="512")
+client.create_phone_number(["+15125550123"], campaign_id="camp_123", idempotency_key="order-2026-12-28-a")
+# Also: get_phone_number, update_phone_number, delete_phone_number.
+
+client.get_balance()
+client.update_balance(enabled=True, threshold=100, target=500)
+# Charges the default saved card. After a timeout, repeat with the same key and amount.
+client.add_funds(250, idempotency_key="funds-2026-12-28-a")
+client.list_ledger_entries(from_date="2026-12-01", to_date="2026-12-28")
+client.list_invoices()
+
+client.create_opt_out(phone="+12025550143", brand_id="brand_123")
+client.list_opt_outs(phone="+12025550143")  # also delete_opt_out
+group = client.create_opt_out_group("Committee")  # also list_, update_ and delete_opt_out_group
+
+client.create_domain("go.example.org", purpose="link")  # charges the setup fee
+quote = client.create_domain("example.org", purchase=True, uses={"link": "go"})  # price only
+# Buying: the same call with expected_total (the quoted total) and an idempotency_key of its own.
+# Also: list_domains, get_domain, verify_domain, delete_domain.
+```
 
 ## Create a survey
 
@@ -338,12 +393,18 @@ domain can use. Opt-outs and unsubscribes always apply. `import_contact_list` ca
 
 ## Webhook endpoints
 
-`list_webhook_endpoints` and `get_webhook_endpoint` read the outbound webhook endpoints of
-your organization. They are read-only: endpoints and their signing secret are created and
-edited in the dashboard. `failing_since` is the start of the current run of failed deliveries
-(`None` while healthy), and `disabled_reason` is `"consecutive_failures"` when the platform
-switched an endpoint off after 3 days with no successful delivery. The list is keyset
-paginated: page until `next_cursor` is `None`. The API key needs the `public:read` permission.
+`create_webhook_endpoint`, `update_webhook_endpoint`, `delete_webhook_endpoint`,
+`rotate_webhook_endpoint_secret` and `test_webhook_endpoint` manage the outbound webhook
+endpoints of your organization. The signing `secret` is returned only by create and rotate, so
+store it then. `failing_since` is the start of the current run of failed deliveries (`None`
+while healthy), and `disabled_reason` is `"consecutive_failures"` when the platform switched an
+endpoint off after 3 days with no successful delivery. The list is keyset paginated: page until
+`next_cursor` is `None`. Reading needs the `public:read` permission.
+
+Besides the message, link, email, contact list, draft and conversation events, an endpoint can
+subscribe to `brand.status_changed`, `campaign.status_changed`,
+`campaign_verify_request.status_changed`, `toll_free_verification.status_changed` and
+`export.status_changed` (no download link in the event: call `get_export` for one).
 
 ```python
 page = client.list_webhook_endpoints(limit=100)["data"]
@@ -413,6 +474,12 @@ client.submit_draft("conv_123", "Polls are open 7 to 8.", model="our-assistant")
 # Text written on request; nothing is stored or sent.
 written = client.create_generation("broadcast", goal="Get supporters to vote early", protocol="sms")["data"]
 
+# An email can take minutes: build the client with timeout=150. On 409 IDEMPOTENCY_CONFLICT,
+# repeat the same call with the same key.
+email = client.create_generation(
+    "email_template", brief="Invite supporters to early voting", idempotency_key="email-2026-12-28-a"
+)["data"]
+
 report = client.get_project_report("proj_123")["data"]  # reply insights and per-version figures
 ```
 
@@ -431,8 +498,13 @@ refused with a 400. Your own tracking links and other links are not affected.
 ## Email
 
 The `/v1/email` surface is wrapped in full: sending domains, sender identities,
-suppressions, templates, and campaigns.
-Paid and human-driven email workflows (AI email drafting, result exports) run in the dashboard.
+suppressions, templates, and campaigns, including `create_email_domain`, `verify_email_domain`,
+`delete_email_domain`, `create_email_sender`, `update_email_sender`, `delete_email_sender`,
+`update_email_campaign`, `delete_email_campaign`, `copy_email_campaign`,
+`approve_email_campaign`, `test_email_campaign`, `list_email_campaign_recipients`,
+`get_email_campaign_report`, `update_email_template`, `delete_email_template` and
+`test_email_template`. `create_generation` with `kind="email_template"` writes an email for
+you (charged one email draft; pass an `idempotency_key` of your own).
 **Write methods need the email entitlement on the organization and return
 `403 ENTITLEMENT_REQUIRED` without it. Reads are open.**
 
@@ -472,7 +544,7 @@ plan; a later pause cancels it). Resume clears any pause reason, but if the caus
 the platform pauses it again. Only `api`, `manual`, and `provider_refused` pauses wait for a
 person; the rest resume on their own once the cause clears. Resume raises `409 SENDING_PAUSED`
 while sending is suspended and `409 EMAIL_CAMPAIGN_TEST_REQUIRED` when content changed during
-the pause (send a test from the dashboard, then resume).
+the pause (send a test with `test_email_campaign`, then resume).
 
 ```python
 client.pause_email_campaign(campaign_id)
@@ -496,7 +568,8 @@ set to `"TEMPLATE_IS_DOCUMENT"`.
 `import_contact_list` is the one list import, for phones, emails, or both. The
 server fetches a CSV you host over https (50 MB cap) and returns 202. Name the
 columns: `phone_column`, `email_column`, or both (there is no automatic email
-column detection). `consent` is optional and allowed only for an `audience` list with emails; with `merge_tags`, phones map only the named columns while emails also map every remaining column.
+column detection). To upload a local file instead, call `create_upload`, send the bytes to the
+URL it returns, and pass `upload_id` with `None` as the source URL. `consent` is optional and allowed only for an `audience` list with emails; with `merge_tags`, phones map only the named columns while emails also map every remaining column.
 `purpose="do_not_contact"` turns phones into an opt-out list and emails into
 unsubscribes, and returns no `list_id`. For an audience import, poll
 `get_contact_list(id)`: `import` is the phone side and `email.status` is the
@@ -522,7 +595,7 @@ reports `import.status` or `email.status` `failed`, that side's `error`
 (`{"code", "message"}`, `None` otherwise) says why; the message is safe to show an end user.
 `delete_contact_list` removes a list's phone numbers and its emails.
 
-API key permissions follow the HTTP method: GET needs `public:read`; POST, PATCH, and PUT need `public:write`; DELETE needs `public:write` and `public:delete`. A write-only key can create and change things but cannot read. The delete methods (`delete_contact_list`, `delete_media`, `delete_tag`, `remove_tag_contacts`, `untag_contacts`, `remove_email_suppressions`) therefore need `public:delete`, which is opt-in when the key is created; other keys get a 403.
+API key permissions follow the HTTP method: GET needs `public:read`; POST, PATCH, and PUT need `public:write`; DELETE needs `public:write` and `public:delete`. A write-only key can create and change things but cannot read. The delete methods (every `delete_` method, `remove_tag_contacts`, `untag_contacts`, `remove_email_suppressions`) therefore need `public:delete`, which is opt-in when the key is created; other keys get a 403.
 
 Email addresses reach a list only through `import_contact_list` with `email_column`
 (a CSV import creates the list, with the email side). Poll `get_contact_list` and
@@ -552,6 +625,7 @@ The client retries automatically with these rules:
 - `400`, `401`, `403`, `404` are never retried.
 - `429` is retried after waiting until the `X-RateLimit-Reset` timestamp.
 - `500`, `502`, `503`, `504` are retried with exponential backoff and jitter: 1 second base, 60 second cap, at most 5 attempts total.
+- Except on calls that reach a registry, a carrier, Campaign Verify or a card, which raise the first 5xx: the submit calls (`submit_brand`, `vet_brand`, `submit_campaign`, `submit_toll_free_verification`, `submit_campaign_verify_request`), the two PIN calls, `create_phone_number`, a `create_domain` purchase and `add_funds`.
 
 Configure the retry budget with `max_retries` (retries after the first attempt, default 4):
 

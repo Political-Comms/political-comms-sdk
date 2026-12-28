@@ -81,7 +81,70 @@ A test does not send to or charge for a number that has opted out: the response 
 
 A test, or any send, can also target a test phone number such as `+12025550101` (any number ending 555-0100 through 555-0199) to get a fixed delivered or failed outcome without texting a real phone. See [Test phone numbers](https://docs.politicalcomms.com/api-reference/testing).
 
-One method exists per API operation, named after its `operationId`: `listOrganizations`, `getHierarchy`, `listBrands`, `listCampaigns`, `getCampaignThroughput`, `listTrackingDomains`, `listPhoneNumbers`, `listWebhookEndpoints`, `getWebhookEndpoint`, `listTollFreeVerifications`, `getTollFreeVerification`, `listContactLists`, `getContactList`, `importContactList`, `analyzeContactList`, `downloadContactList`, `deleteContactList`, `listTags`, `createTag`, `renameTag`, `deleteTag`, `addTagContacts`, `removeTagContacts`, `tagContacts`, `untagContacts`, `listMedia`, `importMedia`, `createContactCard`, `createCalendarInvite`, `getMedia`, `deleteMedia`, `listProjects`, `createProject`, `getAllProjectStats`, `getProject`, `updateProject`, `getProjectStats`, `getProjectSurveyResults`, `getProjectThroughput`, `getProjectSendCheck`, `listProjectRecipients`, `testProject`, `scheduleProject`, `unscheduleProject`, `pauseProject`, `startProject`, `endProject`, `addProjectRecipient`, `createProjectHook`, `copyProject`, `listConversations`, `getConversation`, `listConversationMessages`, `replyToConversation`, `getMessageStats`, `getLedgerUsage`, `getLedgerUsageByInitiator`.
+One method exists per API operation:
+
+- Organizations: `listOrganizations`, `createOrganization`, `getOrganization`, `updateOrganization`, `getHierarchy`
+- Brands: `listBrands`, `createBrand`, `getBrand`, `updateBrand`, `deleteBrand`, `submitBrand`, `vetBrand`
+- 10DLC campaigns: `listCampaigns`, `createCampaign`, `getCampaign`, `updateCampaign`, `deleteCampaign`, `submitCampaign`, `deactivateCampaign`, `getCampaignThroughput`
+- Campaign Verify requests: `listCampaignVerifyRequests`, `createCampaignVerifyRequest`, `getCampaignVerifyRequest`, `updateCampaignVerifyRequest`, `deleteCampaignVerifyRequest`, `submitCampaignVerifyRequest`, `renewCampaignVerifyRequest`, `verifyCampaignVerifyRequestPin`, `resendCampaignVerifyRequestPin`
+- Toll-free verifications: `listTollFreeVerifications`, `createTollFreeVerification`, `getTollFreeVerification`, `updateTollFreeVerification`, `deleteTollFreeVerification`, `submitTollFreeVerification`
+- Numbers and tracking domains: `listPhoneNumbers`, `listTrackingDomains`
+- Contact lists and uploads: `listContactLists`, `getContactList`, `listContactListMembers`, `createUpload`, `importContactList`, `analyzeContactList`, `downloadContactList`, `deleteContactList`
+- People and segments: `listPeople`, `listPersonTimeline`, `listSegments`, `createSegment`, `previewSegment`, `getSegment`, `updateSegment`, `deleteSegment`
+- Tags: `listTags`, `createTag`, `renameTag`, `deleteTag`, `addTagContacts`, `removeTagContacts`, `tagContacts`, `untagContacts`
+- Media: `listMedia`, `importMedia`, `createContactCard`, `createCalendarInvite`, `getMedia`, `deleteMedia`
+- Projects: `listProjects`, `createProject`, `estimateProject`, `getProject`, `updateProject`, `deleteProject`, `testProject`, `approveProject`, `rejectProject`, `scheduleProject`, `unscheduleProject`, `pauseProject`, `startProject`, `endProject`, `copyProject`, `addProjectRecipient`, `listProjectRecipients`, `createProjectHook`, `getProjectSendCheck`, `getProjectThroughput`
+- Project results: `getProjectStats`, `getAllProjectStats`, `getProjectSurveyResults`, `getProjectReport`
+- Text templates: `listTextTemplates`, `createTextTemplate`, `getTextTemplate`, `updateTextTemplate`, `deleteTextTemplate`
+- Conversations and drafts: `listConversations`, `getConversation`, `updateConversation`, `listConversationMessages`, `replyToConversation`, `listDrafts`, `getDraft`, `submitDraft`, `approveDraft`, `rejectDraft`, `createGeneration`
+- Usage, prices and exports: `getMessageStats`, `getLedgerUsage`, `getLedgerUsageByInitiator`, `listPrices`, `listExports`, `createExport`, `getExport`
+- Webhook endpoints: `listWebhookEndpoints`, `createWebhookEndpoint`, `getWebhookEndpoint`, `updateWebhookEndpoint`, `deleteWebhookEndpoint`, `rotateWebhookEndpointSecret`, `testWebhookEndpoint`
+- Email domains and senders: `listEmailDomains`, `createEmailDomain`, `getEmailDomain`, `verifyEmailDomain`, `deleteEmailDomain`, `listEmailSenders`, `createEmailSender`, `getEmailSender`, `updateEmailSender`, `deleteEmailSender`
+- Email campaigns: `listEmailCampaigns`, `createEmailCampaign`, `getEmailCampaign`, `updateEmailCampaign`, `deleteEmailCampaign`, `copyEmailCampaign`, `testEmailCampaign`, `approveEmailCampaign`, `scheduleEmailCampaign`, `unscheduleEmailCampaign`, `pauseEmailCampaign`, `resumeEmailCampaign`, `endEmailCampaign`, `addEmailCampaignRecipient`, `listEmailCampaignRecipients`, `createEmailCampaignHook`, `getEmailCampaignStats`, `getEmailCampaignReport`
+- Email templates and suppressions: `listEmailTemplates`, `createEmailTemplate`, `getEmailTemplate`, `updateEmailTemplate`, `deleteEmailTemplate`, `testEmailTemplate`, `listEmailSuppressions`, `addEmailSuppressions`, `removeEmailSuppressions`
+
+## Paging
+
+Ten lists (`listOrganizations`, `listBrands`, `listCampaigns`, `listTrackingDomains`,
+`listPhoneNumbers`, `listTollFreeVerifications`, `listContactLists`, `listTags`, `listMedia`,
+`listProjects`) return the whole list as an array. Each has a page method beside it, with `Page`
+added to the name, that takes the same filters plus `limit` (1-200) and `cursor` and returns
+`{ data, has_more, next_cursor }`. Leave `cursor` out for the first page. Every other list pages
+through its own method.
+
+`paginate` walks every page of any list that takes a cursor and yields the rows:
+
+```ts
+for await (const brand of client.paginate(client.listBrandsPage, { limit: 200 })) {
+  console.log(brand.brand_name);
+}
+
+// A list under an id: wrap the call.
+for await (const person of client.paginate((query) => client.listContactListMembers(listId, query))) {
+  console.log(person.phone, person.opted_out);
+}
+```
+
+## Register to send
+
+A brand, a campaign, a toll-free verification and a Campaign Verify request all work the same
+way: `create...` saves a draft, `update...` changes it, and `submit...` sends it for review.
+`submitBrand`, `vetBrand` (with `type: 'external'`), `submitCampaign` and
+`submitCampaignVerifyRequest` charge the organization's balance, and return what the call cost in
+`charge`, beside `data`.
+
+```ts
+const { data: brand } = await client.createBrand({ company_name: 'Smith for Senate Committee' });
+await client.updateBrand(brand.id, { ein: '12-3456789', vertical: 'POLITICAL' /* ... */ });
+
+const submitted = await client.submitBrand(brand.id); // charges the registration fee
+console.log(submitted.data.status, submitted.data.status_reason, submitted.charge);
+```
+
+To follow the review, read the resource again or subscribe a webhook endpoint to
+`brand.status_changed`, `campaign.status_changed`, `campaign_verify_request.status_changed` or
+`toll_free_verification.status_changed`. `export.status_changed` reports an export; call
+`getExport` for its download link. A campaign can send only once its `sendable` is true.
 
 ## Skip holidays and busy days
 
@@ -335,13 +398,24 @@ the tag in `error.body.details` (`TagInUseDetails`).
 
 ## Webhook endpoints
 
-`listWebhookEndpoints` and `getWebhookEndpoint` read the outbound webhook endpoints of your
-organization. They are read-only: endpoints and their signing secret are created and edited
-in the dashboard. Use them to check delivery health from a script. `failing_since` is the
-start of the current run of failed deliveries (`null` while healthy), and `disabled_reason`
-is `consecutive_failures` when the platform switched an endpoint off after 3 days with no
-successful delivery. Re-enabling the endpoint clears both. The list is keyset paginated:
-page until `next_cursor` is null. The API key needs the `public:read` permission.
+Create and manage the endpoints that receive your events. `createWebhookEndpoint` and
+`rotateWebhookEndpointSecret` are the only calls that return the signing secret, so store it
+then. The API does not replay either one by idempotency key: if you lose the create response,
+find the endpoint with `listWebhookEndpoints` and rotate its secret. `testWebhookEndpoint` sends
+one sample event. `failing_since` is the start of the current run of failed deliveries (`null`
+while healthy), and `disabled_reason` is `consecutive_failures` when the platform switched an
+endpoint off after 3 days with no successful delivery. Re-enabling the endpoint
+(`updateWebhookEndpoint(id, { enabled: true })`) clears both. `WebhookEventType` lists every
+event.
+
+```ts
+const { data: endpoint } = await client.createWebhookEndpoint({
+  name: 'Main',
+  url: 'https://example.org/webhooks',
+  event_types: ['message.replied', 'brand.status_changed'],
+});
+await saveSecret(endpoint.secret);
+```
 
 ```ts
 const { data: page } = await client.listWebhookEndpoints({ limit: 100 });
@@ -450,11 +524,75 @@ carry ids and statuses only; `DraftStatusChangedEvent` and `ConversationStatusCh
 Message text with a public link shortener (such as bit.ly) or a link to a numeric IP address is
 refused with a 400. Your own tracking links and other links are not affected.
 
+## Phone numbers and domains
+
+```ts
+const { data: found } = await client.listAvailablePhoneNumbers({ area_code: '512' });
+// Buys the number and charges the balance.
+await client.createPhoneNumber(
+  { numbers: [found[0].number], campaign_id: 'camp_123' },
+  { idempotencyKey: orderId },
+);
+
+await client.createDomain({ domain: 'go.example.org', purpose: 'link' }); // then publish dns_records
+await client.verifyDomain('dom_123');
+
+// Buying a domain: ask the price, then confirm it with a key of its own.
+const order = { domain: 'example.org', purchase: true, uses: { link: 'go' } } as const;
+const { data: quote } = await client.createDomain(order);
+if (quote.status === 'quote' && quote.total) {
+  await client.createDomain({ ...order, expected_total: quote.total }, { idempotencyKey: purchaseId });
+}
+```
+
+If a purchase times out, send the same body with the same key; it never charges twice.
+
+## Balance, ledger, and invoices
+
+```ts
+const { data: balance } = await client.getBalance();
+// Charges the saved card. Store the key first and keep it until an answer settles the payment.
+await client.addFunds({ amount: 100 }, { idempotencyKey: paymentId });
+await client.updateBalance({ auto_recharge: { enabled: true, threshold: 100, target: 500 } });
+
+for await (const entry of client.paginate(client.listLedgerEntries, { type: 'usage' as const, limit: 200 })) {
+  console.log(entry.created_at, entry.amount);
+}
+const { data: invoices } = await client.listInvoices();
+```
+
+`addFunds` and `updateBalance` need a key with `public:billing`. After a timeout or an unconfirmed
+payment, repeat `addFunds` with the same amount and key; a new key could charge the card again.
+
+## Opt-outs
+
+```ts
+await client.createOptOut({ phone: '+12025550143', brand_id: 'brand_123' });
+const { data: blocked } = await client.listOptOuts({ phone: '+12025550143' });
+
+// Senders in one group honor each other's opt-outs.
+const { data: group } = await client.createOptOutGroup({ name: 'Smith committee' });
+await client.updateOptOutGroup(group.id, { members: [{ kind: 'brand', id: 'brand_123' }] });
+```
+
+`deleteOptOut` removes one your team added. It never removes one made by texting STOP.
+
+## Generate an email
+
+```ts
+const request = { kind: 'email_template', brief: 'Remind supporters that early voting starts Monday.' } as const;
+const { data: email } = await client.createGeneration(request, { idempotencyKey: draftId });
+```
+
+An email can take a minute or two. A 409 `IDEMPOTENCY_CONFLICT` means it is still being written:
+wait a little and repeat the same request with the same key. The client does not do this for you.
+
 ## Email
 
 The `/v1/email` surface is wrapped in full: sending domains, sender identities,
-suppressions, templates, and campaigns. Paid
-and human-driven workflows (AI email drafting, result exports) run in the dashboard.
+suppressions, templates, and campaigns. `testEmailCampaign` and `testEmailTemplate` send real,
+charged email. `createGeneration` with `kind: 'email_template'` writes an email for you
+(charged one email draft; pass an `idempotencyKey` of your own).
 **Write methods need the email entitlement on the organization and return
 `403 ENTITLEMENT_REQUIRED` without it. Reads are open.**
 
@@ -476,7 +614,7 @@ do {
 // Check what is blocking a campaign before scheduling it.
 const { data: campaign } = await client.getEmailCampaign(id);
 if (campaign?.blocked?.length) {
-  for (const reason of campaign.blocked) console.log(reason.code, reason.message);
+  console.log(campaign.blocked);
 } else {
   await client.scheduleEmailCampaign(id, { scheduled_at: '2026-09-05T15:00:00Z' });
 }
@@ -493,7 +631,7 @@ any pause reason, but if the cause still holds the platform pauses it again.
 Only `api`, `manual`, and `provider_refused` pauses wait for a person; the rest
 resume on their own once the cause clears. Resume returns `409 SENDING_PAUSED`
 while sending is suspended, and `409 EMAIL_CAMPAIGN_TEST_REQUIRED` when content
-changed during the pause (send a test from the dashboard, then resume).
+changed during the pause (send one with `testEmailCampaign`, then resume).
 
 ```ts
 await client.pauseEmailCampaign(id);
@@ -515,7 +653,9 @@ to `'TEMPLATE_IS_DOCUMENT'`.
 ### List imports
 
 `importContactList` is the one list import, for phones, emails, or both. The
-server fetches a CSV you host over https (50 MB cap) and returns 202. Name the
+server fetches a CSV you host over https (50 MB cap) and returns 202. For a file you
+cannot host, call `createUpload`, send the bytes to the URL it returns, and pass `upload_id`
+instead of `source_url`. Name the
 columns: `phone_column`, `email_column`, or both (there is no automatic email
 column detection). `consent` is optional and allowed only for an `audience` list with emails; with `merge_tags`, phones map only the named columns while emails also map every remaining column.
 `purpose: 'do_not_contact'` turns phones into an opt-out list and emails into
@@ -538,7 +678,7 @@ if (started.purpose === 'audience') console.log(started.list_id, started.channel
 `channel: 'email'` or `channel: 'all'` for the others. Each list reports its
 `channels` and its `email` side (null when it has none). When `getContactList` reports `import.status` or `email.status` `failed`, that side's `error` (`{ code, message }`, null otherwise) says why; the message is safe to show an end user. `deleteContactList` removes a list's phone numbers and its emails.
 
-API key permissions follow the HTTP method: GET needs `public:read`; POST, PATCH, and PUT need `public:write`; DELETE needs `public:write` and `public:delete`. A write-only key can create and change things but cannot read. The delete methods (`deleteContactList`, `deleteMedia`, `deleteTag`, `removeTagContacts`, `untagContacts`, `removeEmailSuppressions`) therefore need `public:delete`, which is opt-in when the key is created; other keys get a 403.
+API key permissions follow the HTTP method: GET needs `public:read`; POST, PATCH, and PUT need `public:write`; DELETE needs `public:write` and `public:delete`. A write-only key can create and change things but cannot read. Every `delete...` method, `removeTagContacts`, `untagContacts` and `removeEmailSuppressions` therefore need `public:delete`, which is opt-in when the key is created; other keys get a 403.
 
 Email addresses reach a list only through `importContactList` with `email_column`
 (a CSV import creates the list, with the email side). Poll `getContactList` and
@@ -570,6 +710,7 @@ The client retries automatically with these rules:
 - `400`, `401`, `403`, `404` are never retried.
 - `429` is retried after waiting until the `X-RateLimit-Reset` timestamp.
 - `500`, `502`, `503`, `504` are retried with exponential backoff and jitter: 1 second base, 60 second cap, at most 5 attempts total.
+- The submits that reach a registry, a carrier or Campaign Verify (`submitBrand`, `vetBrand`, `submitCampaign`, `submitTollFreeVerification`, `submitCampaignVerifyRequest`, `verifyCampaignVerifyRequestPin`, `resendCampaignVerifyRequestPin`) are not retried on a `5xx`: the error says whether to read the resource first or to wait. The same holds for `addFunds`, `createPhoneNumber` and a `createDomain` purchase (`purchase: true` with `expected_total`). To repeat one yourself, send the same body with the same `idempotencyKey`.
 
 Configure the retry budget with `maxRetries` (retries after the first attempt, default 4):
 

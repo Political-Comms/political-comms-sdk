@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.32.0] - 2026-12-28
+
+### Added
+- `write_phone_numbers` `update` takes the six STOP and START reply settings of a short code.
+- `write_webhook_endpoints` accepts the event `export.status_changed`.
+- `write_phone_numbers` (`buy`, `update`) and `read_phone_numbers` views `detail` and `available`.
+- `write_billing` (`add_funds`, `auto_recharge`) and `read_billing` views `balance`, `ledger` and `invoices`.
+- `read_domains` (`list`, `detail`, `price`) and `write_domains` (`add`, `buy`, `verify`).
+- `read_opt_outs` (`list`, `groups`) and `write_opt_outs` (`add`, `create_group`, `update_group`).
+- `write_generations` `email_template`: write or revise one email.
+
+### Changed
+- `add_funds`, `buy` on a domain and `email_template` require an `idempotency_key` from the caller; reuse it to retry.
+- The server now has 54 tools.
+- A list that answers in pages now returns 50 rows when no `limit` is sent, and says how to get the next page. This includes `read_organizations`, `read_contact_lists`, `read_tags` and `read_projects`, which used to return the whole list: their result is now `{ data, has_more, next_cursor }`.
+
 ## [0.31.0] - 2026-12-26
 
 ### Behavior change

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.29.0] - 2026-12-28
+
+### Added
+- `phone-numbers update` takes the six STOP and START reply settings of a short code in its `--data-file`.
+- Webhook endpoints can subscribe to `export.status_changed`.
+- `phone-numbers available|create|get|update|delete`, `domains list|get|create|verify|delete`, `balance get|update|add-funds`, `ledger list`, `invoices list`, `opt-outs list|create|delete` and `opt-out-groups list|create|update|delete`. Anything that charges or deletes needs `--yes`.
+- `balance add-funds` and a domain purchase require `--idempotency-key`. After a timeout or an unconfirmed answer, run the same command again with the same key.
+- `generate email-template` (`--brief`, brand colors, `--source-html-file`; requires `--json` and `--idempotency-key`).
+- `--base-url` and `POLITICAL_COMMS_BASE_URL` point the CLI at another API host.
+
+### Fixed
+- A missing required flag on `generate` and `drafts` no longer names an unrelated command in its error.
+
 ## [0.28.0] - 2026-12-26
 
 ### Behavior change

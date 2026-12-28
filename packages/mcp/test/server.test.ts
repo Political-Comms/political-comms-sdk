@@ -30,6 +30,18 @@ const READ_TOOLS = [
   'read_billing',
   'read_webhook_endpoints',
   'read_drafts',
+  'read_brands',
+  'read_campaign_verify_requests',
+  'read_toll_free_verifications',
+  'read_phone_numbers',
+  'read_tracking_domains',
+  'read_people',
+  'read_segments',
+  'read_media',
+  'read_text_templates',
+  'read_exports',
+  'read_domains',
+  'read_opt_outs',
   // Public docs; no API key needed.
   'search_docs',
   'get_doc',
@@ -44,6 +56,23 @@ const WRITE_TOOLS = [
   'write_email_campaigns',
   'write_drafts',
   'write_generations',
+  'write_organizations',
+  'write_brands',
+  'write_campaigns',
+  'write_campaign_verify_requests',
+  'write_toll_free_verifications',
+  'write_segments',
+  'write_text_templates',
+  'write_email_templates',
+  'write_email_domains',
+  'write_email_senders',
+  'write_email_suppressions',
+  'write_webhook_endpoints',
+  'write_exports',
+  'write_phone_numbers',
+  'write_billing',
+  'write_domains',
+  'write_opt_outs',
 ];
 
 const dates = { start_date: '2026-12-01', end_date: '2026-12-02' };
@@ -150,9 +179,9 @@ describe('political-comms MCP server tool list', () => {
     await client.close();
   });
 
-  it('lists one read and at most one write tool per resource, 32 tools or fewer', () => {
+  it('lists one read and at most one write tool per resource, 54 tools or fewer', () => {
     expect(tools.map((entry) => entry.name).sort()).toEqual([...READ_TOOLS, ...WRITE_TOOLS].sort());
-    expect(tools.length).toBeLessThanOrEqual(32);
+    expect(tools.length).toBeLessThanOrEqual(54);
     const readOnly = tools.filter((entry) => entry.annotations?.readOnlyHint === true);
     expect(readOnly.map((entry) => entry.name).sort()).toEqual([...READ_TOOLS].sort());
   });
@@ -202,12 +231,19 @@ describe('political-comms MCP server tool list', () => {
   it('says that every action which sends a message charges for it', () => {
     const charging: Record<string, string[]> = {
       write_projects: ['test', 'schedule', 'start', 'add_recipient'],
-      write_email_campaigns: ['schedule', 'resume', 'add_recipient'],
+      write_brands: ['submit', 'vet'],
+      write_campaigns: ['submit'],
+      write_campaign_verify_requests: ['submit'],
+      write_email_templates: ['test'],
+      write_email_campaigns: ['test', 'schedule', 'resume', 'add_recipient'],
       write_conversations: ['reply'],
       write_drafts: ['approve'],
-      write_generations: ['broadcast'],
+      write_generations: ['broadcast', 'email_template'],
+      write_phone_numbers: ['buy', 'update'],
+      write_billing: ['add_funds', 'auto_recharge'],
+      write_domains: ['add', 'buy', 'verify'],
       write_tags: ['add_contacts'],
-      write_contact_lists: ['import'],
+      write_contact_lists: ['import', 'analyze'],
     };
     for (const [name, actions] of Object.entries(charging)) {
       const lines = tool(name).description!.split('\n');
@@ -250,7 +286,7 @@ describe('political-comms MCP server tool list', () => {
       ['write_projects', { confirm: true, action: 'test', id, phones: [] }, 'phones must NOT have fewer than 1'],
       ['read_projects', { id, status: 'failed' }, 'view detail does not take status'],
       ['read_projects', { view: 'stats' }, 'needs id'],
-      ['read_campaigns', { id }, 'needs view to be one of: throughput'],
+      ['read_billing', {}, 'needs view to be one of: usage'],
       ['read_message_stats', {}, 'needs start_date, end_date'],
       ['list_projects', {}, 'Unknown tool'],
     ];
@@ -427,13 +463,15 @@ describe('political-comms MCP server requests', () => {
         ...(selector ? { [selector]: value } : {}),
         ...(selector === 'action' ? { confirm: true } : {}),
       });
-      expect(`${request.method} ${request.path.replace('/v1', '')}`, old).toBe(expected);
+      // The old tools sent no page; lists now carry the default one.
+      const path = request.path.replace('/v1', '').replace(/[?&]limit=50(&cursor=start)?$/, '');
+      expect(`${request.method} ${path}`, old).toBe(expected);
     }
   });
 
   it('reads one record when only id is given, and lists without it', async () => {
     expect((await call('read_projects', { id })).request.path).toBe('/v1/projects/x_1');
-    expect((await call('read_projects', { brand_id: 'b_1' })).request.path).toBe('/v1/projects?brand_id=b_1');
+    expect((await call('read_projects', { brand_id: 'b_1' })).request.path).toBe('/v1/projects?brand_id=b_1&limit=50&cursor=start');
   });
 
   it('quotes the API estimate when an unconfirmed schedule is refused, and never sends it', async () => {
@@ -454,7 +492,7 @@ describe('political-comms MCP server requests', () => {
   it('read_tags GETs /tags with the organization and returns the tags', async () => {
     reply.data = [{ id: 'tag_1', name: 'Volunteers', kind: 'manual', member_count: 3 }];
     const { request, text } = await call('read_tags', { organization_id: 'org_2' });
-    expect(request).toEqual({ method: 'GET', path: '/v1/tags?organization_id=org_2', body: undefined });
+    expect(request).toEqual({ method: 'GET', path: '/v1/tags?organization_id=org_2&limit=50&cursor=start', body: undefined });
     expect(JSON.parse(text).data[0].name).toBe('Volunteers');
   });
 
@@ -583,6 +621,44 @@ describe('political-comms MCP server requests', () => {
     });
     expect(result.isError).toBe(true);
     expect(requests).toHaveLength(0);
+  });
+
+  describe('list paging', () => {
+    const page = { data: [{ id: 'row_1' }], has_more: true, next_cursor: 'next_1' };
+    const query = async (name: string, args: Record<string, unknown>) => {
+      const { request } = await call(name, args);
+      return new URL(request.path, 'http://x').searchParams;
+    };
+
+    it.each(['read_tags', 'read_projects', 'read_contact_lists', 'read_organizations', 'read_opt_outs', 'read_drafts'])(
+      '%s asks for 50 rows when the caller gives no limit',
+      async (name) => {
+        reply.data = page;
+        expect((await query(name, {})).get('limit')).toBe('50');
+      },
+    );
+
+    it('passes on the limit and cursor the caller gave', async () => {
+      reply.data = page;
+      const sent = await query('read_tags', { limit: 7, cursor: 'c_1' });
+      expect([sent.get('limit'), sent.get('cursor')]).toEqual(['7', 'c_1']);
+    });
+
+    it('says how to get the next page when there is one, and nothing more on the last', async () => {
+      reply.data = page;
+      const more = await client.callTool({ name: 'read_tags', arguments: {} });
+      const [answer, note] = more.content as Array<{ text: string }>;
+      expect(JSON.parse(answer!.text).data.next_cursor).toBe('next_1');
+      expect(note!.text).toContain('cursor "next_1"');
+      reply.data = { data: [], has_more: false, next_cursor: null };
+      expect((await client.callTool({ name: 'read_tags', arguments: {} })).content).toHaveLength(1);
+    });
+
+    it('sends no limit to a list the API does not page', async () => {
+      reply.data = [];
+      expect((await query('read_email_senders', {})).has('limit')).toBe(false);
+      expect((await query('read_phone_numbers', { view: 'available' })).has('limit')).toBe(false);
+    });
   });
 
   it('read_projects recipients is a read that sends its filters as query', async () => {

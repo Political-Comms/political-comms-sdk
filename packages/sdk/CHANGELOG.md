@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.34.0] - 2026-12-28
+
+### Added
+- Short code STOP and START reply settings: `optout_reply_prefix`, `optout_reply_suffix`, `optout_keywords`, `optin_reply_prefix`, `optin_reply_suffix` and `optin_keywords` on `updatePhoneNumber` and `PhoneNumberDetail`.
+- The webhook event `export.status_changed`, with the types `ExportStatusChangedEvent` and `ExportStatusChangedPayload`.
+- `Brand` and `Campaign` `status_updated_at` is typed `string | null`.
+- Phone numbers: `listAvailablePhoneNumbers`, `createPhoneNumber` (buys and charges), `getPhoneNumber`, `updatePhoneNumber`, `deletePhoneNumber`, and the `PhoneNumber` fields `description` and `parked_at`.
+- Balance: `getBalance`, `updateBalance`, `addFunds` (charges the saved card; `idempotencyKey` is required), `listLedgerEntries`, `listInvoices`.
+- Opt-outs: `listOptOuts`, `createOptOut`, `deleteOptOut`, `listOptOutGroups`, `createOptOutGroup`, `updateOptOutGroup`, `deleteOptOutGroup`.
+- Domains: `listDomains`, `createDomain` (adds or buys; a purchase requires `idempotencyKey`), `getDomain`, `deleteDomain`, `verifyDomain`.
+- `createGeneration` takes `kind: 'email_template'` and answers with `subject`, `preheader` and `html`. An email needs an `idempotencyKey` of your own: the call throws without one, as `addFunds` and a `createDomain` purchase do, because only the same key collects a paid result after a timeout.
+- The type `IdempotentRequestOptions`.
+- `addFunds`, `createPhoneNumber` and a `createDomain` purchase are not retried automatically on a `5xx`, so the error reaches you. A `429` is still retried with the same key.
+
+### Changed
+- `GenerationResult`, `CreateGenerationRequest` and `Charge.product` (now with `phone_number_rental`) each have a new member; an exhaustive check over them needs a case for it.
+
 ## [0.33.0] - 2026-12-26
 
 ### Behavior change

@@ -864,12 +864,12 @@ describe('webhooks endpoints commands', () => {
     expect(err.join('\n')).toContain('webhooks endpoints get <id>');
   });
 
-  it('exits 2 on a write subcommand: endpoints are managed in the dashboard', async () => {
+  it('exits 2 on an unknown subcommand and lists the ones there are', async () => {
     const { io, err } = makeIO();
-    const code = await main(['webhooks', 'endpoints', 'create'], deps(makeClient(), io));
+    const code = await main(['webhooks', 'endpoints', 'enable'], deps(makeClient(), io));
 
     expect(code).toBe(2);
-    expect(err.join('\n')).toContain('webhooks endpoints <list|get>');
+    expect(err.join('\n')).toContain('webhooks endpoints <list|get|create|update|delete|rotate-secret|test>');
   });
 });
 
@@ -911,12 +911,12 @@ describe('email read commands', () => {
     expect(err.join('\n')).toContain('email templates get <id>');
   });
 
-  it('exits 2 on a write subcommand: email writes belong in an SDK script', async () => {
+  it('exits 2 on creating a template: it belongs in an SDK script', async () => {
     const { io, err } = makeIO();
     const code = await main(['email', 'templates', 'create'], deps(makeClient(), io));
 
     expect(code).toBe(2);
-    expect(err.join('\n')).toContain('email templates <list|get>');
+    expect(err.join('\n')).toContain('email templates <list|get|update|delete|test>');
   });
 });
 

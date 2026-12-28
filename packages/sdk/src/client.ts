@@ -125,6 +125,104 @@ import type {
   ResumeEmailCampaignInput,
   ScheduleEmailCampaignRequest,
   TestEmailCampaignResult,
+  BrandDetail,
+  CampaignVerifyRequest,
+  ChargedResponse,
+  ContactListMember,
+  CreateBrandRequest,
+  CreateCampaignRequest,
+  CreateCampaignVerifyRequestRequest,
+  CreateEmailDomainRequest,
+  CreateEmailSenderRequest,
+  CreateExportRequest,
+  CreateOrganizationRequest,
+  CreateSegmentRequest,
+  CreateTextTemplateRequest,
+  CreateTollFreeVerificationRequest,
+  CreateUploadRequest,
+  CreateWebhookEndpointRequest,
+  CursorQuery,
+  DeactivateCampaignResult,
+  EmailCampaignRecipient,
+  EmailCampaignReport,
+  EmailCampaignTestSendResult,
+  EmailTestSendResult,
+  EstimateProjectRequest,
+  Export,
+  GetEmailCampaignReportQuery,
+  ImportUploadedContactListRequest,
+  ListCampaignVerifyRequestsQuery,
+  ListContactListMembersQuery,
+  ListEmailCampaignRecipientsQuery,
+  ListEmailSendersQuery,
+  ListExportsQuery,
+  ListPeopleQuery,
+  ListPricesQuery,
+  ListSegmentsQuery,
+  ListTextTemplatesQuery,
+  OrganizationDetail,
+  Person,
+  PreviewSegmentRequest,
+  Price,
+  ProjectEstimate,
+  RejectProjectRequest,
+  Segment,
+  SegmentPreview,
+  SubmitCampaignRequest,
+  TestEmailCampaignRequest,
+  TestEmailTemplateRequest,
+  TestWebhookEndpointResult,
+  TextTemplate,
+  TimelineEntry,
+  UpdateBrandRequest,
+  UpdateCampaignRequest,
+  UpdateCampaignVerifyRequestRequest,
+  UpdateConversationRequest,
+  UpdateEmailCampaignRequest,
+  UpdateEmailSenderRequest,
+  UpdateEmailTemplateRequest,
+  UpdateOrganizationRequest,
+  UpdateSegmentRequest,
+  UpdateTextTemplateRequest,
+  UpdateTollFreeVerificationRequest,
+  UpdateWebhookEndpointRequest,
+  Upload,
+  VerifyCampaignVerifyPinRequest,
+  VetBrandRequest,
+  WebhookEndpointSecret,
+  WebhookEndpointWithSecret,
+  AddFundsRequest,
+  AvailablePhoneNumber,
+  Balance,
+  CreateDomainRequest,
+  CreateDomainResult,
+  CreateOptOutGroupRequest,
+  CreateOptOutRequest,
+  CreatePhoneNumberRequest,
+  AddDomainRequest,
+  BuyDomainRequest,
+  DeleteDomainQuery,
+  DeleteDomainResult,
+  Domain,
+  DomainRegistration,
+  FundsPayment,
+  GetBalanceQuery,
+  IdempotentRequestOptions,
+  Invoice,
+  LedgerEntry,
+  ListAvailablePhoneNumbersQuery,
+  ListDomainsQuery,
+  ListInvoicesQuery,
+  ListLedgerEntriesQuery,
+  ListOptOutGroupsQuery,
+  ListOptOutsQuery,
+  OptOut,
+  OptOutGroup,
+  PhoneNumberDetail,
+  ReleasedPhoneNumber,
+  UpdateBalanceRequest,
+  UpdateOptOutGroupRequest,
+  UpdatePhoneNumberRequest,
 } from './types';
 
 const DEFAULT_BASE_URL = 'https://api.politicalcomms.com/v1';
@@ -150,6 +248,19 @@ export interface PoliticalCommsClientOptions {
 
 
 type QueryValue = string | number | undefined;
+
+/**
+ * Other writes get a generated key when none is passed. Where a card or the
+ * balance pays for something that cannot be undone, a generated key would be a
+ * new one on the caller's own retry, and a second charge with it.
+ */
+function requireOwnKey(options: RequestOptions | undefined, what: string): void {
+  if (!options?.idempotencyKey) {
+    throw new Error(
+      `${what} needs an idempotencyKey of your own. Keep it, and send the same key again if the call times out.`,
+    );
+  }
+}
 
 export class PoliticalCommsClient {
   readonly baseUrl: string;
@@ -191,6 +302,44 @@ export class PoliticalCommsClient {
     return this.request('GET', '/organizations', undefined, undefined, options);
   }
 
+  /** GET /organizations, one page at a time. See `paginate`. */
+  listOrganizationsPage(
+    query: CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Organization>>> {
+    return this.requestPage('/organizations', query, options);
+  }
+
+  /**
+   * POST /organizations. Creates a sub-organization under your own, or under one
+   * below it named by `organization_id`. Free. Two organizations may share a
+   * name, so pass an `idempotencyKey` when you retry across processes.
+   */
+  createOrganization(
+    body: CreateOrganizationRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<OrganizationDetail>> {
+    return this.request('POST', '/organizations', undefined, body, options);
+  }
+
+  /** GET /organizations/{id} */
+  getOrganization(id: string, options?: RequestOptions): Promise<ApiResponse<OrganizationDetail>> {
+    return this.request('GET', `/organizations/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * PATCH /organizations/{id}. Contact details and branding. To set a logo, add
+   * the image with `importMedia`, wait until it is `ready`, then send its id as
+   * `branding.logo_media_id`.
+   */
+  updateOrganization(
+    id: string,
+    body: UpdateOrganizationRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<OrganizationDetail>> {
+    return this.request('PATCH', `/organizations/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
   /** GET /hierarchy */
   getHierarchy(
     query: GetHierarchyQuery = {},
@@ -208,6 +357,89 @@ export class PoliticalCommsClient {
     return this.request('GET', '/brands', { organization_id: query.organization_id }, undefined, options);
   }
 
+  /** GET /brands, one page at a time. See `paginate`. */
+  listBrandsPage(
+    query: ListBrandsQuery & CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Brand>>> {
+    return this.requestPage('/brands', query, options);
+  }
+
+  /** POST /brands. Saves a draft. Nothing is sent to the registry or charged until `submitBrand`. */
+  createBrand(body: CreateBrandRequest, options?: RequestOptions): Promise<ApiResponse<BrandDetail>> {
+    return this.request('POST', '/brands', undefined, body, options);
+  }
+
+  /** GET /brands/{id} */
+  getBrand(id: string, options?: RequestOptions): Promise<ApiResponse<BrandDetail>> {
+    return this.request('GET', `/brands/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * PATCH /brands/{id}. An edit to a brand the registry already holds is sent
+   * there by this call, free; read `status` afterwards. A field a registered
+   * brand no longer takes is a 409 `BRAND_NOT_EDITABLE`
+   * (`error.body.details.fields`) and nothing is saved.
+   */
+  updateBrand(
+    id: string,
+    body: UpdateBrandRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<BrandDetail>> {
+    return this.request('PATCH', `/brands/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /**
+   * DELETE /brands/{id}. A 409 `BRAND_IN_USE` while it has campaigns, phone
+   * numbers or unfinished projects. The registration fee is not refunded. Needs
+   * an API key with the `public:delete` permission (and `public:write`).
+   */
+  deleteBrand(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/brands/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * POST /brands/{id}/submit. CHARGES the brand registration fee and sends the
+   * brand to the registry. `charge` says what the call cost. A refusal resolves
+   * with `status` `REGISTRATION_FAILED` and the fee refunded: correct the brand
+   * and submit again. Throws a 422 `BRAND_INCOMPLETE`
+   * (`error.body.details.missing`), a 402 `INSUFFICIENT_BALANCE`, or a 502
+   * `BRAND_REGISTRATION_UNCONFIRMED` when the registry gave no answer: the fee
+   * is held, so submit again later. The client does not retry a 5xx on this
+   * call.
+   */
+  submitBrand(id: string, options?: RequestOptions): Promise<ChargedResponse<BrandDetail>> {
+    return this.request<BrandDetail>(
+      'POST',
+      `/brands/${encodeURIComponent(id)}/submit`,
+      undefined,
+      undefined,
+      options,
+      false,
+    ) as Promise<ChargedResponse<BrandDetail>>;
+  }
+
+  /**
+   * POST /brands/{id}/vet. `type` `external` CHARGES the vetting fee; `existing`
+   * applies a Campaign Verify token free (`charge` null). A brand that cannot be
+   * vetted this way is a 409 `VETTING_NOT_ELIGIBLE`. The client does not retry a
+   * 5xx on this call.
+   */
+  vetBrand(
+    id: string,
+    body: VetBrandRequest,
+    options?: RequestOptions,
+  ): Promise<ChargedResponse<BrandDetail>> {
+    return this.request<BrandDetail>(
+      'POST',
+      `/brands/${encodeURIComponent(id)}/vet`,
+      undefined,
+      body,
+      options,
+      false,
+    ) as Promise<ChargedResponse<BrandDetail>>;
+  }
+
   /** GET /campaigns */
   listCampaigns(
     query: ListCampaignsQuery = {},
@@ -217,6 +449,88 @@ export class PoliticalCommsClient {
       'GET',
       '/campaigns',
       { organization_id: query.organization_id, brand_id: query.brand_id },
+      undefined,
+      options,
+    );
+  }
+
+  /** GET /campaigns, one page at a time. See `paginate`. */
+  listCampaignsPage(
+    query: ListCampaignsQuery & CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Campaign>>> {
+    return this.requestPage('/campaigns', query, options);
+  }
+
+  /**
+   * POST /campaigns. Saves a draft. Nothing is sent to the registry or charged
+   * until `submitCampaign`.
+   */
+  createCampaign(body: CreateCampaignRequest, options?: RequestOptions): Promise<ApiResponse<Campaign>> {
+    return this.request('POST', '/campaigns', undefined, body, options);
+  }
+
+  /** GET /campaigns/{id}. The campaign can send only once `sendable` is true. */
+  getCampaign(id: string, options?: RequestOptions): Promise<ApiResponse<Campaign>> {
+    return this.request('GET', `/campaigns/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * PATCH /campaigns/{id}. A field the campaign no longer takes is a 409
+   * `CAMPAIGN_NOT_EDITABLE` (`error.body.details.fields`).
+   */
+  updateCampaign(
+    id: string,
+    body: UpdateCampaignRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<Campaign>> {
+    return this.request('PATCH', `/campaigns/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /**
+   * DELETE /campaigns/{id}. Only a campaign the registry never took; end a
+   * registered one with `deactivateCampaign`. Needs an API key with the
+   * `public:delete` permission (and `public:write`).
+   */
+  deleteCampaign(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/campaigns/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * POST /campaigns/{id}/submit. CHARGES the activation fee (three months of the
+   * campaign fee, or one for `POLITICAL`) and sends the campaign to the
+   * registry. A refusal resolves with `status` `failed`, its `status_reason`,
+   * and `charge` null: correct the campaign and submit again with a new
+   * idempotency key. `appeal_reason` asks for another review of a refused
+   * registered campaign, free. A 502 `CAMPAIGN_REGISTRY_UNAVAILABLE` charged
+   * nothing: read the campaign again before submitting again. The client does
+   * not retry a 5xx on this call.
+   */
+  submitCampaign(
+    id: string,
+    body?: SubmitCampaignRequest,
+    options?: RequestOptions,
+  ): Promise<ChargedResponse<Campaign>> {
+    return this.request<Campaign>(
+      'POST',
+      `/campaigns/${encodeURIComponent(id)}/submit`,
+      undefined,
+      body,
+      options,
+      false,
+    ) as Promise<ChargedResponse<Campaign>>;
+  }
+
+  /**
+   * POST /campaigns/{id}/deactivate. Final: releases the campaign's phone
+   * numbers and stops its monthly fee. Nothing is refunded. A 409
+   * `PHONE_IN_USE_BY_PROJECTS` while one of its numbers is sending.
+   */
+  deactivateCampaign(id: string, options?: RequestOptions): Promise<ApiResponse<DeactivateCampaignResult>> {
+    return this.request(
+      'POST',
+      `/campaigns/${encodeURIComponent(id)}/deactivate`,
+      undefined,
       undefined,
       options,
     );
@@ -250,6 +564,14 @@ export class PoliticalCommsClient {
     );
   }
 
+  /** GET /tracking-domains, one page at a time. See `paginate`. */
+  listTrackingDomainsPage(
+    query: ListTrackingDomainsQuery & CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<TrackingDomain>>> {
+    return this.requestPage('/tracking-domains', query, options);
+  }
+
   /** GET /phone-numbers */
   listPhoneNumbers(
     query: ListPhoneNumbersQuery = {},
@@ -268,6 +590,155 @@ export class PoliticalCommsClient {
       undefined,
       options,
     );
+  }
+
+  /** GET /phone-numbers, one page at a time. See `paginate`. */
+  listPhoneNumbersPage(
+    query: ListPhoneNumbersQuery & CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<PhoneNumber>>> {
+    return this.requestPage('/phone-numbers', query, options);
+  }
+
+  /**
+   * GET /phone-numbers/available. Numbers you can buy right now; another buyer
+   * can take one at any moment. Limited to 100 searches a minute per key.
+   */
+  listAvailablePhoneNumbers(
+    query: ListAvailablePhoneNumbersQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<AvailablePhoneNumber[]>> {
+    return this.request(
+      'GET',
+      '/phone-numbers/available',
+      {
+        type: query.type,
+        area_code: query.area_code,
+        state: query.state,
+        city: query.city,
+        contains: query.contains,
+        limit: query.limit,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /phone-numbers. BUYS numbers and charges the rest of this month; the
+   * monthly rate then renews by itself. The order is all or nothing. The same
+   * request with the same `idempotencyKey` answers the first order, so pass one
+   * when you retry across processes.
+   */
+  createPhoneNumber(
+    body: CreatePhoneNumberRequest,
+    options?: RequestOptions,
+  ): Promise<ChargedResponse<PhoneNumberDetail[]>> {
+    return this.request('POST', '/phone-numbers', undefined, body, options, false) as Promise<
+      ChargedResponse<PhoneNumberDetail[]>
+    >;
+  }
+
+  /** GET /phone-numbers/{id}. A released number is not found. */
+  getPhoneNumber(id: string, options?: RequestOptions): Promise<ApiResponse<PhoneNumberDetail>> {
+    return this.request('GET', `/phone-numbers/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * PATCH /phone-numbers/{id}. Send only what changes. Putting a parked number
+   * back into use charges the rest of this month; `charge` says what was taken.
+   * `shares` replaces the whole list. The six STOP and START reply settings are
+   * for short codes only.
+   */
+  updatePhoneNumber(
+    id: string,
+    body: UpdatePhoneNumberRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<PhoneNumberDetail> & Partial<ChargedResponse<PhoneNumberDetail>>> {
+    return this.request('PATCH', `/phone-numbers/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /** DELETE /phone-numbers/{id}. Releases the number for good; nothing is refunded. */
+  deletePhoneNumber(id: string, options?: RequestOptions): Promise<ApiResponse<ReleasedPhoneNumber>> {
+    return this.request('DELETE', `/phone-numbers/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  // -------------------------------------------------------------------------
+  // Domains
+  // -------------------------------------------------------------------------
+
+  /** GET /domains. Link and app domains, or with `purpose: 'registration'` the names bought here. */
+  listDomains(
+    query: ListDomainsQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Domain | DomainRegistration>>> {
+    return this.request(
+      'GET',
+      '/domains',
+      {
+        purpose: query.purpose,
+        organization_id: query.organization_id,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /domains. Adds a domain you own (charges the setup fee) or buys one.
+   * With `purchase: true` and no `expected_total` the answer is only the price:
+   * pass no `idempotencyKey` on that call. To buy, send the same body with
+   * `expected_total` and a key of its own. After a timeout, send the same body
+   * with the same `idempotencyKey`, which never charges twice.
+   */
+  createDomain(
+    body: AddDomainRequest | (BuyDomainRequest & { expected_total?: never }),
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CreateDomainResult>>;
+  createDomain(
+    body: CreateDomainRequest,
+    options: IdempotentRequestOptions,
+  ): Promise<ApiResponse<CreateDomainResult>>;
+  createDomain(
+    body: CreateDomainRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CreateDomainResult>> {
+    const buys = body.purchase === true && body.expected_total !== undefined;
+    if (buys) requireOwnKey(options, 'A domain purchase');
+    return this.request('POST', '/domains', undefined, body, options, !buys);
+  }
+
+  /** GET /domains/{id}. One domain or one purchase. */
+  getDomain(id: string, options?: RequestOptions): Promise<ApiResponse<Domain | DomainRegistration>> {
+    return this.request('GET', `/domains/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * DELETE /domains/{id}. A link domain that unsent work still uses throws a 409
+   * `DOMAIN_IN_USE` until you pass `replacement_id`. The setup fee is not returned.
+   */
+  deleteDomain(
+    id: string,
+    query: DeleteDomainQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<DeleteDomainResult>> {
+    return this.request(
+      'DELETE',
+      `/domains/${encodeURIComponent(id)}`,
+      { replacement_id: query.replacement_id },
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /domains/{id}/verify. Checks DNS now. On a failed domain it starts setup
+   * again, charging the setup fee if it was returned. Use a new key for each check.
+   */
+  verifyDomain(id: string, options?: RequestOptions): Promise<ApiResponse<Domain>> {
+    return this.request('POST', `/domains/${encodeURIComponent(id)}/verify`, undefined, undefined, options);
   }
 
   // -------------------------------------------------------------------------
@@ -302,6 +773,234 @@ export class PoliticalCommsClient {
     );
   }
 
+  /** GET /toll-free-verifications, one page at a time. See `paginate`. */
+  listTollFreeVerificationsPage(
+    query: ListTollFreeVerificationsQuery & CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<TollFreeVerification>>> {
+    return this.requestPage('/toll-free-verifications', query, options);
+  }
+
+  /**
+   * POST /toll-free-verifications. Saves a draft. Free, and nothing is sent to
+   * the carrier until `submitTollFreeVerification`.
+   */
+  createTollFreeVerification(
+    body: CreateTollFreeVerificationRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<TollFreeVerificationDetail>> {
+    return this.request('POST', '/toll-free-verifications', undefined, body, options);
+  }
+
+  /**
+   * PATCH /toll-free-verifications/{id}. A draft, or a refused verification
+   * before you submit it again. Otherwise only `notes` can change (409
+   * `INVALID_STATE_TRANSITION`).
+   */
+  updateTollFreeVerification(
+    id: string,
+    body: UpdateTollFreeVerificationRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<TollFreeVerificationDetail>> {
+    return this.request(
+      'PATCH',
+      `/toll-free-verifications/${encodeURIComponent(id)}`,
+      undefined,
+      body,
+      options,
+    );
+  }
+
+  /**
+   * DELETE /toll-free-verifications/{id}. Drafts only. Needs an API key with the
+   * `public:delete` permission (and `public:write`).
+   */
+  deleteTollFreeVerification(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request(
+      'DELETE',
+      `/toll-free-verifications/${encodeURIComponent(id)}`,
+      undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /toll-free-verifications/{id}/submit. Sends it to the carrier for
+   * review. Free. A missing field is a 422 `TOLLFREE_INCOMPLETE`, a submission
+   * the carrier will not take as written a 422 `TOLLFREE_REJECTED`. After a 502
+   * `EXTERNAL_SERVICE_ERROR`, wait five minutes and submit again. The client
+   * does not retry a 5xx on this call.
+   */
+  submitTollFreeVerification(
+    id: string,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<TollFreeVerificationDetail>> {
+    return this.request(
+      'POST',
+      `/toll-free-verifications/${encodeURIComponent(id)}/submit`,
+      undefined,
+      undefined,
+      options,
+      false,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Campaign Verify requests
+  // -------------------------------------------------------------------------
+
+  /** GET /campaign-verify-requests. One organization's requests, newest first. */
+  listCampaignVerifyRequests(
+    query: ListCampaignVerifyRequestsQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<CampaignVerifyRequest>>> {
+    return this.request(
+      'GET',
+      '/campaign-verify-requests',
+      {
+        status: query.status,
+        organization_id: query.organization_id,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /campaign-verify-requests. Saves a draft, or, with `token` and
+   * `brand_id` alone, imports a verification issued elsewhere. Free either way.
+   */
+  createCampaignVerifyRequest(
+    body: CreateCampaignVerifyRequestRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CampaignVerifyRequest>> {
+    return this.request('POST', '/campaign-verify-requests', undefined, body, options);
+  }
+
+  /** GET /campaign-verify-requests/{id} */
+  getCampaignVerifyRequest(id: string, options?: RequestOptions): Promise<ApiResponse<CampaignVerifyRequest>> {
+    return this.request(
+      'GET',
+      `/campaign-verify-requests/${encodeURIComponent(id)}`,
+      undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /** PATCH /campaign-verify-requests/{id}. Drafts only. */
+  updateCampaignVerifyRequest(
+    id: string,
+    body: UpdateCampaignVerifyRequestRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CampaignVerifyRequest>> {
+    return this.request(
+      'PATCH',
+      `/campaign-verify-requests/${encodeURIComponent(id)}`,
+      undefined,
+      body,
+      options,
+    );
+  }
+
+  /**
+   * DELETE /campaign-verify-requests/{id}. A draft, or a rejected or withdrawn
+   * request. Needs an API key with the `public:delete` permission (and
+   * `public:write`).
+   */
+  deleteCampaignVerifyRequest(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request(
+      'DELETE',
+      `/campaign-verify-requests/${encodeURIComponent(id)}`,
+      undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /campaign-verify-requests/{id}/submit. CHARGES the Campaign Verify fee,
+   * at most once per draft, and sends the request. Review takes about one
+   * business day; a PIN then goes to the filing contact: finish with
+   * `verifyCampaignVerifyRequestPin`. After a 502 `CAMPAIGN_VERIFY_UNCONFIRMED`
+   * the fee is held, and a submit a few minutes later is not charged again. The
+   * client does not retry a 5xx on this call.
+   */
+  submitCampaignVerifyRequest(
+    id: string,
+    options?: RequestOptions,
+  ): Promise<ChargedResponse<CampaignVerifyRequest>> {
+    return this.request<CampaignVerifyRequest>(
+      'POST',
+      `/campaign-verify-requests/${encodeURIComponent(id)}/submit`,
+      undefined,
+      undefined,
+      options,
+      false,
+    ) as Promise<ChargedResponse<CampaignVerifyRequest>>;
+  }
+
+  /**
+   * POST /campaign-verify-requests/{id}/renew. Opens a free draft for the next
+   * election cycle from a verified request whose `renewable` is true.
+   */
+  renewCampaignVerifyRequest(
+    id: string,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CampaignVerifyRequest>> {
+    return this.request(
+      'POST',
+      `/campaign-verify-requests/${encodeURIComponent(id)}/renew`,
+      undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /campaign-verify-requests/{id}/verify-pin. On success the request is
+   * `VERIFIED` and `tokens` holds its token. Limited to 10 calls a minute per
+   * key. After a 502, read the request before trying again; the client does not
+   * retry a 5xx on this call.
+   */
+  verifyCampaignVerifyRequestPin(
+    id: string,
+    body: VerifyCampaignVerifyPinRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CampaignVerifyRequest>> {
+    return this.request(
+      'POST',
+      `/campaign-verify-requests/${encodeURIComponent(id)}/verify-pin`,
+      undefined,
+      body,
+      options,
+      false,
+    );
+  }
+
+  /**
+   * POST /campaign-verify-requests/{id}/resend-pin. Each call is a message to
+   * the filing contact; limited to 3 in 10 minutes per key. The client does not
+   * retry a 5xx on this call.
+   */
+  resendCampaignVerifyRequestPin(
+    id: string,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CampaignVerifyRequest>> {
+    return this.request(
+      'POST',
+      `/campaign-verify-requests/${encodeURIComponent(id)}/resend-pin`,
+      undefined,
+      undefined,
+      options,
+      false,
+    );
+  }
+
+
   // -------------------------------------------------------------------------
   // Contact lists
   // -------------------------------------------------------------------------
@@ -320,6 +1019,14 @@ export class PoliticalCommsClient {
     );
   }
 
+  /** GET /contact-lists, one page at a time. See `paginate`. */
+  listContactListsPage(
+    query: ListContactListsQuery & CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<ContactList>>> {
+    return this.requestPage('/contact-lists', query, options);
+  }
+
   /** GET /contact-lists/{id} */
   getContactList(id: string, options?: RequestOptions): Promise<ApiResponse<ContactListDetail>> {
     return this.request('GET', `/contact-lists/${encodeURIComponent(id)}`, undefined, undefined, options);
@@ -329,7 +1036,8 @@ export class PoliticalCommsClient {
    * POST /contact-lists/import
    *
    * The one list import: send `phone_column`, `email_column`, or both. The
-   * server fetches `source_url` and returns 202; branch on `purpose` in the
+   * server fetches `source_url` (or reads the file of an `upload_id` from
+   * `createUpload`) and returns 202; branch on `purpose` in the
    * result, because a `do_not_contact` import returns no `list_id`. `consent`
    * is optional and allowed only for an `audience` list with emails. With
    * `merge_tags`, phones map only the named columns while emails also map
@@ -337,7 +1045,7 @@ export class PoliticalCommsClient {
    * the phone side (`import`) and the email side (`email.status`).
    */
   importContactList(
-    body: ImportContactListRequest,
+    body: ImportContactListRequest | ImportUploadedContactListRequest,
     options?: RequestOptions,
   ): Promise<ApiResponse<ContactListImportResult>> {
     return this.request('POST', '/contact-lists/import', undefined, body, options);
@@ -413,6 +1121,78 @@ export class PoliticalCommsClient {
     );
   }
 
+  /**
+   * GET /contact-lists/{id}/members. The people on a list, with their mapped
+   * fields and a live `opted_out`. This returns personal data. Throws a 410
+   * `LIST_ARCHIVED` once the contacts were removed, 12 months after upload.
+   */
+  listContactListMembers(
+    id: string,
+    query: ListContactListMembersQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<ContactListMember>>> {
+    return this.request(
+      'GET',
+      `/contact-lists/${encodeURIComponent(id)}/members`,
+      { channel: query.channel, limit: query.limit, cursor: query.cursor },
+      undefined,
+      options,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Uploads and people
+  // -------------------------------------------------------------------------
+
+  /**
+   * POST /uploads. A one-time URL for a file you cannot host at a public
+   * `source_url`. Send the bytes to `upload.url` with `upload.method` and every
+   * header in `upload.headers`, without your API key, then pass the `id` as
+   * `upload_id` to `importContactList`.
+   */
+  createUpload(body: CreateUploadRequest, options?: RequestOptions): Promise<ApiResponse<Upload>> {
+    return this.request('POST', '/uploads', undefined, body, options);
+  }
+
+  /**
+   * GET /people. Looks a person up by exactly one of `phone` and `email`; there
+   * is no way to list everyone. This returns personal data.
+   */
+  listPeople(query: ListPeopleQuery, options?: RequestOptions): Promise<ApiResponse<CursorPage<Person>>> {
+    return this.request(
+      'GET',
+      '/people',
+      {
+        phone: query.phone,
+        email: query.email,
+        organization_id: query.organization_id,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * GET /people/{id}/timeline. Texts and emails between one person and their
+   * organization, newest first: 180 days of texts, 4 years of emails.
+   */
+  listPersonTimeline(
+    id: string,
+    query: CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<TimelineEntry>>> {
+    return this.request(
+      'GET',
+      `/people/${encodeURIComponent(id)}/timeline`,
+      { limit: query.limit, cursor: query.cursor },
+      undefined,
+      options,
+    );
+  }
+
+
   // -------------------------------------------------------------------------
   // Tags
   // -------------------------------------------------------------------------
@@ -420,6 +1200,14 @@ export class PoliticalCommsClient {
   /** GET /tags. Every tag of one organization, sorted by name; not paginated. */
   listTags(query: ListTagsQuery = {}, options?: RequestOptions): Promise<ApiResponse<Tag[]>> {
     return this.request('GET', '/tags', { organization_id: query.organization_id }, undefined, options);
+  }
+
+  /** GET /tags, one page at a time. See `paginate`. */
+  listTagsPage(
+    query: ListTagsQuery & CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Tag>>> {
+    return this.requestPage('/tags', query, options);
   }
 
   /**
@@ -506,6 +1294,145 @@ export class PoliticalCommsClient {
   }
 
   // -------------------------------------------------------------------------
+  // Opt-outs and opt-out groups
+  // -------------------------------------------------------------------------
+
+  /** GET /opt-outs. With `phone`, an empty page means none of your lists blocks that number. */
+  listOptOuts(
+    query: ListOptOutsQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<OptOut>>> {
+    return this.request(
+      'GET',
+      '/opt-outs',
+      {
+        phone: query.phone,
+        brand_id: query.brand_id,
+        toll_free_verification_id: query.toll_free_verification_id,
+        phone_number_id: query.phone_number_id,
+        organization_id: query.organization_id,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /** POST /opt-outs. Safe to repeat: the same number and sender returns the same opt-out. */
+  createOptOut(body: CreateOptOutRequest, options?: RequestOptions): Promise<ApiResponse<OptOut>> {
+    return this.request('POST', '/opt-outs', undefined, body, options);
+  }
+
+  /**
+   * DELETE /opt-outs/{id}. Removes an opt-out your team added. One the person made
+   * by texting STOP throws a 409 `OPT_OUT_BY_REPLY`.
+   */
+  deleteOptOut(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/opt-outs/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /** GET /opt-out-groups */
+  listOptOutGroups(
+    query: ListOptOutGroupsQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<OptOutGroup>>> {
+    return this.request(
+      'GET',
+      '/opt-out-groups',
+      { organization_id: query.organization_id, limit: query.limit, cursor: query.cursor },
+      undefined,
+      options,
+    );
+  }
+
+  /** POST /opt-out-groups. Creates an empty group; add senders with `updateOptOutGroup`. */
+  createOptOutGroup(
+    body: CreateOptOutGroupRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<OptOutGroup>> {
+    return this.request('POST', '/opt-out-groups', undefined, body, options);
+  }
+
+  /** PATCH /opt-out-groups/{id}. `members` replaces the whole set. */
+  updateOptOutGroup(
+    id: string,
+    body: UpdateOptOutGroupRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<OptOutGroup>> {
+    return this.request('PATCH', `/opt-out-groups/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /** DELETE /opt-out-groups/{id}. No opt-out is removed; each sender keeps its own. */
+  deleteOptOutGroup(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/opt-out-groups/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  // -------------------------------------------------------------------------
+  // Segments
+  // -------------------------------------------------------------------------
+
+  /** GET /segments. Newest first, across every organization the key can access. */
+  listSegments(
+    query: ListSegmentsQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Segment>>> {
+    return this.request(
+      'GET',
+      '/segments',
+      {
+        channel: query.channel,
+        organization_id: query.organization_id,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /segments. Saves a segment and builds it. Free. Poll `getSegment` until
+   * `status` is `ready`, then use its `id` in a project's `contact_list_ids` or
+   * as an email campaign's `segment_id`.
+   */
+  createSegment(body: CreateSegmentRequest, options?: RequestOptions): Promise<ApiResponse<Segment>> {
+    return this.request('POST', '/segments', undefined, body, options);
+  }
+
+  /**
+   * POST /segments/preview. Counts who the rules match, without saving anything.
+   * Free, limited to 60 requests a minute.
+   */
+  previewSegment(body: PreviewSegmentRequest, options?: RequestOptions): Promise<ApiResponse<SegmentPreview>> {
+    return this.request('POST', '/segments/preview', undefined, body, options);
+  }
+
+  /** GET /segments/{id} */
+  getSegment(id: string, options?: RequestOptions): Promise<ApiResponse<Segment>> {
+    return this.request('GET', `/segments/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /** PATCH /segments/{id}. New email rules rebuild the segment; a text segment can only be renamed. */
+  updateSegment(
+    id: string,
+    body: UpdateSegmentRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<Segment>> {
+    return this.request('PATCH', `/segments/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /**
+   * DELETE /segments/{id}. A 409 while a scheduled or sending project or email
+   * campaign uses it. Needs an API key with the `public:delete` permission (and
+   * `public:write`).
+   */
+  deleteSegment(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/segments/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+
+  // -------------------------------------------------------------------------
   // Media
   // -------------------------------------------------------------------------
 
@@ -518,6 +1445,14 @@ export class PoliticalCommsClient {
       undefined,
       options,
     );
+  }
+
+  /** GET /media, one page at a time. See `paginate`. */
+  listMediaPage(
+    query: ListMediaQuery & CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<MediaFile>>> {
+    return this.requestPage('/media', query, options);
   }
 
   /** POST /media */
@@ -574,6 +1509,14 @@ export class PoliticalCommsClient {
     );
   }
 
+  /** GET /projects, one page at a time. See `paginate`. */
+  listProjectsPage(
+    query: ListProjectsQuery & CursorQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Project>>> {
+    return this.requestPage('/projects', query, options);
+  }
+
   /**
    * POST /projects. Returns `403 ONBOARDING_INCOMPLETE` if the organization's
    * 14-day setup grace window has passed and the business profile or funding
@@ -593,6 +1536,17 @@ export class PoliticalCommsClient {
     options?: RequestOptions,
   ): Promise<ApiResponse<CreateProjectResult>> {
     return this.request('POST', '/projects', undefined, body, options);
+  }
+
+  /**
+   * POST /projects/estimate. What a broadcast would reach and cost. Nothing is
+   * saved, sent or charged. Limited to 60 requests a minute.
+   */
+  estimateProject(
+    body: EstimateProjectRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<ProjectEstimate>> {
+    return this.request('POST', '/projects/estimate', undefined, body, options);
   }
 
   /** GET /projects/stats */
@@ -640,6 +1594,16 @@ export class PoliticalCommsClient {
     options?: RequestOptions,
   ): Promise<ApiResponse<UpdateProjectResult>> {
     return this.request('PATCH', `/projects/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /**
+   * DELETE /projects/{id}. Any status; messages still waiting are not sent.
+   * Cannot be undone. A 409 with `error.body.details.complete` false means
+   * delete again to finish. Needs an API key with the `public:delete` permission
+   * (and `public:write`).
+   */
+  deleteProject(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/projects/${encodeURIComponent(id)}`, undefined, undefined, options);
   }
 
   /** GET /projects/{id}/stats */
@@ -870,6 +1834,82 @@ export class PoliticalCommsClient {
     );
   }
 
+  /**
+   * POST /projects/{id}/approve. Moves an `awaiting_approval` project to
+   * `ready`. It never sends or schedules: call `scheduleProject` or
+   * `startProject` next. Any other status is a 409 `INVALID_STATE_TRANSITION`.
+   */
+  approveProject(id: string, options?: RequestOptions): Promise<ApiResponse<ProjectDetail>> {
+    return this.request('POST', `/projects/${encodeURIComponent(id)}/approve`, undefined, undefined, options);
+  }
+
+  /** POST /projects/{id}/reject. Sends an `awaiting_approval` project back to `awaiting_test`. */
+  rejectProject(
+    id: string,
+    body?: RejectProjectRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<ProjectDetail>> {
+    return this.request('POST', `/projects/${encodeURIComponent(id)}/reject`, undefined, body, options);
+  }
+
+  // -------------------------------------------------------------------------
+  // Text templates
+  // -------------------------------------------------------------------------
+
+  /** GET /text-templates. One organization's saved scripts, newest first. */
+  listTextTemplates(
+    query: ListTextTemplatesQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<TextTemplate>>> {
+    return this.request(
+      'GET',
+      '/text-templates',
+      {
+        type: query.type,
+        search: query.search,
+        organization_id: query.organization_id,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /** POST /text-templates. A 409 `CONFLICT` when another template of the same type has the name. */
+  createTextTemplate(
+    body: CreateTextTemplateRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<TextTemplate>> {
+    return this.request('POST', '/text-templates', undefined, body, options);
+  }
+
+  /** GET /text-templates/{id} */
+  getTextTemplate(id: string, options?: RequestOptions): Promise<ApiResponse<TextTemplate>> {
+    return this.request('GET', `/text-templates/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * PATCH /text-templates/{id}. `content` replaces the whole stored content, in
+   * the shape the template's `type` takes.
+   */
+  updateTextTemplate(
+    id: string,
+    body: UpdateTextTemplateRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<TextTemplate>> {
+    return this.request('PATCH', `/text-templates/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /**
+   * DELETE /text-templates/{id}. Needs an API key with the `public:delete`
+   * permission (and `public:write`).
+   */
+  deleteTextTemplate(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/text-templates/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+
   // -------------------------------------------------------------------------
   // Conversations
   //
@@ -896,6 +1936,9 @@ export class PoliticalCommsClient {
         project_id: query.project_id,
         updated_since: query.updated_since,
         include_test: query.include_test !== undefined ? String(query.include_test) : undefined,
+        reply_reaction: query.reply_reaction,
+        reply_issue: query.reply_issue,
+        reply_leaning: query.reply_leaning,
         limit: query.limit,
         cursor: query.cursor,
       },
@@ -907,6 +1950,18 @@ export class PoliticalCommsClient {
   /** GET /conversations/{id} */
   getConversation(id: string, options?: RequestOptions): Promise<ApiResponse<Conversation>> {
     return this.request('GET', `/conversations/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * PATCH /conversations/{id}. Adds and removes inbox tags by name, or marks the
+   * conversation read. Free. It never opts anyone out: an opt-out tag is a 400.
+   */
+  updateConversation(
+    id: string,
+    body: UpdateConversationRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<Conversation>> {
+    return this.request('PATCH', `/conversations/${encodeURIComponent(id)}`, undefined, body, options);
   }
 
   /** GET /conversations/{id}/messages. Newest first. Reading never marks the thread read in the dashboard. */
@@ -1011,15 +2066,24 @@ export class PoliticalCommsClient {
   }
 
   /**
-   * POST /generations. Writes broadcast texts (charged one AI reply, once per
-   * idempotency key) or a report summary (free). Nothing is stored or sent.
-   * Limited to 10 requests a minute per key. Retry a 502 with the same
-   * `idempotencyKey` so it is not charged twice.
+   * POST /generations. Writes broadcast texts (charged one AI reply), one email
+   * (charged one email draft, only when the answer carries it) or a report
+   * summary (free). A charge is made once per idempotency key. Nothing is stored
+   * or sent. Limited to 10 requests a minute per key. Retry a 502 with the same
+   * `idempotencyKey`, except `EMAIL_DRAFT_MODEL_ERROR`, which takes a new one.
+   *
+   * An email can take a minute or two. If it is not ready the call throws a 409
+   * `IDEMPOTENCY_CONFLICT` (the response carries `Retry-After`): wait, then send
+   * the same request again with the same `idempotencyKey` to collect it. The
+   * client does not wait or retry this by itself, so an email needs a key of
+   * your own: without one the call throws before anything is sent. The key
+   * keeps its email for 30 days.
    */
   createGeneration(
     body: CreateGenerationRequest,
     options?: RequestOptions,
   ): Promise<ApiResponse<GenerationResult>> {
+    if (body.kind === 'email_template') requireOwnKey(options, 'An email');
     return this.request('POST', '/generations', undefined, body, options);
   }
 
@@ -1085,11 +2149,122 @@ export class PoliticalCommsClient {
     );
   }
 
+  /** GET /balance. What an organization has to spend, auto-recharge settings and saved cards. */
+  getBalance(query: GetBalanceQuery = {}, options?: RequestOptions): Promise<ApiResponse<Balance>> {
+    return this.request('GET', '/balance', { organization_id: query.organization_id }, undefined, options);
+  }
+
+  /**
+   * PATCH /balance. Turns auto-recharge on or off or changes its amounts. The key
+   * needs `public:billing`. A balance already below `threshold` is topped up
+   * from the saved card within about a minute.
+   */
+  updateBalance(body: UpdateBalanceRequest, options?: RequestOptions): Promise<ApiResponse<Balance>> {
+    return this.request('PATCH', '/balance', undefined, body, options);
+  }
+
+  /**
+   * POST /balance/add-funds. CHARGES the default saved card. The key needs
+   * `public:billing`. After a timeout, a 502 `PAYMENT_UNCONFIRMED` or a 409
+   * `IDEMPOTENCY_CONFLICT`, send the same request again, unchanged, with the
+   * same `idempotencyKey`: a new key could charge the card a second time.
+   */
+  addFunds(body: AddFundsRequest, options: IdempotentRequestOptions): Promise<ApiResponse<FundsPayment>> {
+    requireOwnKey(options, 'Adding funds');
+    return this.request('POST', '/balance/add-funds', undefined, body, options, false);
+  }
+
+  /** GET /ledger. Charges, payments, refunds and adjustments, newest first. */
+  listLedgerEntries(
+    query: ListLedgerEntriesQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<LedgerEntry>>> {
+    return this.request(
+      'GET',
+      '/ledger',
+      {
+        organization_id: query.organization_id,
+        type: query.type,
+        from: query.from,
+        to: query.to,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /** GET /invoices. Monthly statements of the last 12 closed months, newest first. */
+  listInvoices(
+    query: ListInvoicesQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Invoice>>> {
+    return this.request(
+      'GET',
+      '/invoices',
+      { organization_id: query.organization_id, limit: query.limit, cursor: query.cursor },
+      undefined,
+      options,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Prices and exports
+  // -------------------------------------------------------------------------
+
+  /** GET /prices. What one organization pays for each product, sorted by `key`. */
+  listPrices(query: ListPricesQuery = {}, options?: RequestOptions): Promise<ApiResponse<CursorPage<Price>>> {
+    return this.request(
+      'GET',
+      '/prices',
+      { organization_id: query.organization_id, limit: query.limit, cursor: query.cursor },
+      undefined,
+      options,
+    );
+  }
+
+  /** GET /exports. Newest first. Rows carry no download link; `getExport` does. */
+  listExports(
+    query: ListExportsQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Export>>> {
+    return this.request(
+      'GET',
+      '/exports',
+      {
+        type: query.type,
+        organization_id: query.organization_id,
+        limit: query.limit,
+        cursor: query.cursor,
+      },
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /exports. Asks for a CSV. Free. Poll `getExport` until `status` is
+   * `completed`. Limited to 30 requests a minute.
+   */
+  createExport(body: CreateExportRequest, options?: RequestOptions): Promise<ApiResponse<Export>> {
+    return this.request('POST', '/exports', undefined, body, options);
+  }
+
+  /**
+   * GET /exports/{id}. Once `completed`, `download_url` is a fresh link that
+   * works for five minutes without an API key.
+   */
+  getExport(id: string, options?: RequestOptions): Promise<ApiResponse<Export>> {
+    return this.request('GET', `/exports/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+
   // -------------------------------------------------------------------------
   // Webhook endpoints
   //
-  // Read-only: endpoints (and their signing secret) are created and edited in
-  // the dashboard. Keyset paginated like the email lists.
+  // Keyset paginated like the email lists. The signing secret is returned only
+  // by `createWebhookEndpoint` and `rotateWebhookEndpointSecret`.
   // -------------------------------------------------------------------------
 
   /** GET /webhook-endpoints. */
@@ -1100,7 +2275,7 @@ export class PoliticalCommsClient {
     return this.request(
       'GET',
       '/webhook-endpoints',
-      { limit: query.limit, cursor: query.cursor },
+      { organization_id: query.organization_id, limit: query.limit, cursor: query.cursor },
       undefined,
       options,
     );
@@ -1111,6 +2286,78 @@ export class PoliticalCommsClient {
     return this.request(
       'GET',
       `/webhook-endpoints/${encodeURIComponent(id)}`,
+      undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /webhook-endpoints. `secret` is shown only here. The API does not
+   * replay this call by idempotency key: if the response is lost, a retry with
+   * the same `name` is a 409 `CONFLICT`; find the endpoint with
+   * `listWebhookEndpoints` and rotate its secret.
+   */
+  createWebhookEndpoint(
+    body: CreateWebhookEndpointRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<WebhookEndpointWithSecret>> {
+    return this.request('POST', '/webhook-endpoints', undefined, body, options);
+  }
+
+  /**
+   * PATCH /webhook-endpoints/{id}. `enabled: true` turns an endpoint back on.
+   * Events that happen while it is off are not sent later.
+   */
+  updateWebhookEndpoint(
+    id: string,
+    body: UpdateWebhookEndpointRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<WebhookEndpoint>> {
+    return this.request('PATCH', `/webhook-endpoints/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /**
+   * DELETE /webhook-endpoints/{id}. To stop events for a while instead, update
+   * `enabled` to false. Needs an API key with the `public:delete` permission
+   * (and `public:write`).
+   */
+  deleteWebhookEndpoint(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request(
+      'DELETE',
+      `/webhook-endpoints/${encodeURIComponent(id)}`,
+      undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /webhook-endpoints/{id}/rotate-secret. The old secret stops being used
+   * at once. The API does not replay this call by idempotency key: each call
+   * makes a new secret, and the last one is the one in use.
+   */
+  rotateWebhookEndpointSecret(
+    id: string,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<WebhookEndpointSecret>> {
+    return this.request(
+      'POST',
+      `/webhook-endpoints/${encodeURIComponent(id)}/rotate-secret`,
+      undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /webhook-endpoints/{id}/test. Queues one sample `message.sent` event
+   * with `is_test: true`. No text is sent and nothing is charged.
+   */
+  testWebhookEndpoint(id: string, options?: RequestOptions): Promise<ApiResponse<TestWebhookEndpointResult>> {
+    return this.request(
+      'POST',
+      `/webhook-endpoints/${encodeURIComponent(id)}/test`,
       undefined,
       undefined,
       options,
@@ -1133,7 +2380,12 @@ export class PoliticalCommsClient {
     return this.request(
       'GET',
       '/email/domains',
-      { limit: query.limit, cursor: query.cursor, search: query.search },
+      {
+        organization_id: query.organization_id,
+        limit: query.limit,
+        cursor: query.cursor,
+        search: query.search,
+      },
       undefined,
       options,
     );
@@ -1150,11 +2402,52 @@ export class PoliticalCommsClient {
     );
   }
 
-  /** GET /email/senders. Not paginated. */
-  listEmailSenders(
+  /**
+   * POST /email/domains. Free. `dns_records` fills in within about a minute:
+   * read the domain again, publish the records, then call `verifyEmailDomain`.
+   */
+  createEmailDomain(
+    body: CreateEmailDomainRequest,
     options?: RequestOptions,
+  ): Promise<ApiResponse<EmailDomain>> {
+    return this.request('POST', '/email/domains', undefined, body, options);
+  }
+
+  /**
+   * POST /email/domains/{id}/verify. Checks the DNS records now. The domain can
+   * send once `status` is `active`. A repeated idempotency key returns the
+   * earlier result.
+   */
+  verifyEmailDomain(id: string, options?: RequestOptions): Promise<ApiResponse<EmailDomain>> {
+    return this.request(
+      'POST',
+      `/email/domains/${encodeURIComponent(id)}/verify`,
+      undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * DELETE /email/domains/{id}. A 409 `CONFLICT` while it has senders,
+   * `DOMAIN_MANAGED` for one bought through the platform. Needs an API key with
+   * the `public:delete` permission (and `public:write`).
+   */
+  deleteEmailDomain(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/email/domains/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /** GET /email/senders. Not paginated. The organization filter goes beside the request options. */
+  listEmailSenders(
+    options?: RequestOptions & ListEmailSendersQuery,
   ): Promise<ApiResponse<CursorPage<EmailSenderIdentity>>> {
-    return this.request('GET', '/email/senders', undefined, undefined, options);
+    return this.request(
+      'GET',
+      '/email/senders',
+      { organization_id: options?.organization_id },
+      undefined,
+      options,
+    );
   }
 
   /** GET /email/senders/{id}. */
@@ -1169,6 +2462,37 @@ export class PoliticalCommsClient {
       undefined,
       options,
     );
+  }
+
+  /**
+   * POST /email/senders. Created as a `draft`; turn it on with
+   * `updateEmailSender` and `{ status: 'active' }` once its domain is active.
+   */
+  createEmailSender(
+    body: CreateEmailSenderRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<EmailSenderIdentity>> {
+    return this.request('POST', '/email/senders', undefined, body, options);
+  }
+
+  /**
+   * PATCH /email/senders/{id}. `status` is sent on its own. Clearing a detail an
+   * active sender needs pauses it, so read `status` in the response.
+   */
+  updateEmailSender(
+    id: string,
+    body: UpdateEmailSenderRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<EmailSenderIdentity>> {
+    return this.request('PATCH', `/email/senders/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /**
+   * DELETE /email/senders/{id}. Campaigns that use it cannot send. Needs an API
+   * key with the `public:delete` permission (and `public:write`).
+   */
+  deleteEmailSender(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/email/senders/${encodeURIComponent(id)}`, undefined, undefined, options);
   }
 
   /** GET /email/suppressions. */
@@ -1222,6 +2546,7 @@ export class PoliticalCommsClient {
       'GET',
       '/email/campaigns',
       {
+        organization_id: query.organization_id,
         limit: query.limit,
         cursor: query.cursor,
         status: query.status,
@@ -1259,6 +2584,70 @@ export class PoliticalCommsClient {
     options?: RequestOptions,
   ): Promise<ApiResponse<EmailCampaign>> {
     return this.request('POST', '/email/campaigns', undefined, body, options);
+  }
+
+  /**
+   * PATCH /email/campaigns/{id}. A change to the message, sender or audience
+   * needs a new test send, and returns a `scheduled` campaign to `draft`: read
+   * `status` in the response. A `compiling`, `sending` or `completed` campaign
+   * is a 409 `CONFLICT`.
+   */
+  updateEmailCampaign(
+    id: string,
+    body: UpdateEmailCampaignRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<EmailCampaign>> {
+    return this.request('PATCH', `/email/campaigns/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /**
+   * DELETE /email/campaigns/{id}. Deleting the first email of a sequence deletes
+   * its follow-ups. A sending campaign is a 409 `CONFLICT`: pause it first.
+   * Needs an API key with the `public:delete` permission (and `public:write`).
+   */
+  deleteEmailCampaign(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/email/campaigns/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * POST /email/campaigns/{id}/copy. A new draft with the content, sender and
+   * settings, without the lists, schedule, test send or approval. Free.
+   */
+  copyEmailCampaign(id: string, options?: RequestOptions): Promise<ApiResponse<EmailCampaign>> {
+    return this.request(
+      'POST',
+      `/email/campaigns/${encodeURIComponent(id)}/copy`,
+      undefined,
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * POST /email/campaigns/{id}/test. SENDS real email to the 1 to 5 addresses in
+   * `to` and charges for it. Every campaign needs a test of its current content
+   * before it can be scheduled. A 200 with an empty `sent` tested nothing.
+   */
+  testEmailCampaign(
+    id: string,
+    body: TestEmailCampaignRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<EmailCampaignTestSendResult>> {
+    return this.request('POST', `/email/campaigns/${encodeURIComponent(id)}/test`, undefined, body, options);
+  }
+
+  /**
+   * POST /email/campaigns/{id}/approve. Moves an `awaiting_approval` campaign to
+   * `ready`; call `scheduleEmailCampaign` next.
+   */
+  approveEmailCampaign(id: string, options?: RequestOptions): Promise<ApiResponse<EmailCampaign>> {
+    return this.request(
+      'POST',
+      `/email/campaigns/${encodeURIComponent(id)}/approve`,
+      undefined,
+      undefined,
+      options,
+    );
   }
 
   /**
@@ -1356,6 +2745,25 @@ export class PoliticalCommsClient {
     return this.request('POST', `/email/campaigns/${encodeURIComponent(id)}/recipients`, undefined, body, options);
   }
 
+  /**
+   * GET /email/campaigns/{id}/recipients. Each recipient and what happened to
+   * their email, newest first. `status` `not_sent` lists the people skipped, and
+   * why, for 90 days after the campaign finishes.
+   */
+  listEmailCampaignRecipients(
+    id: string,
+    query: ListEmailCampaignRecipientsQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<EmailCampaignRecipient>>> {
+    return this.request(
+      'GET',
+      `/email/campaigns/${encodeURIComponent(id)}/recipients`,
+      { limit: query.limit, cursor: query.cursor, status: query.status },
+      undefined,
+      options,
+    );
+  }
+
   /** POST /email/campaigns/{id}/hook. Mints the inbound hook URL; see `createProjectHook`. */
   createEmailCampaignHook(id: string, options?: RequestOptions): Promise<ApiResponse<TriggerHookResponse>> {
     return this.request('POST', `/email/campaigns/${encodeURIComponent(id)}/hook`, undefined, undefined, options);
@@ -1375,6 +2783,21 @@ export class PoliticalCommsClient {
     );
   }
 
+  /** GET /email/campaigns/{id}/report. The totals, plus the breakdowns named in `sections`. */
+  getEmailCampaignReport(
+    id: string,
+    query: GetEmailCampaignReportQuery = {},
+    options?: RequestOptions,
+  ): Promise<ApiResponse<EmailCampaignReport>> {
+    return this.request(
+      'GET',
+      `/email/campaigns/${encodeURIComponent(id)}/report`,
+      { sections: query.sections },
+      undefined,
+      options,
+    );
+  }
+
   /** GET /email/templates. */
   listEmailTemplates(
     query: ListEmailTemplatesQuery = {},
@@ -1383,7 +2806,12 @@ export class PoliticalCommsClient {
     return this.request(
       'GET',
       '/email/templates',
-      { limit: query.limit, cursor: query.cursor, search: query.search },
+      {
+        organization_id: query.organization_id,
+        limit: query.limit,
+        cursor: query.cursor,
+        search: query.search,
+      },
       undefined,
       options,
     );
@@ -1416,6 +2844,63 @@ export class PoliticalCommsClient {
     return this.request('POST', '/email/templates', undefined, body, options);
   }
 
+  /**
+   * PATCH /email/templates/{id}. `content` replaces the whole body; campaigns
+   * already made from the template keep theirs. New `content` for a template
+   * built in the visual designer is a 409 `CONFLICT`.
+   */
+  updateEmailTemplate(
+    id: string,
+    body: UpdateEmailTemplateRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<EmailTemplateWithLint>> {
+    return this.request('PATCH', `/email/templates/${encodeURIComponent(id)}`, undefined, body, options);
+  }
+
+  /**
+   * DELETE /email/templates/{id}. Campaigns created from it keep their content.
+   * Needs an API key with the `public:delete` permission (and `public:write`).
+   */
+  deleteEmailTemplate(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
+    return this.request('DELETE', `/email/templates/${encodeURIComponent(id)}`, undefined, undefined, options);
+  }
+
+  /**
+   * POST /email/templates/{id}/test. SENDS real email to the 1 to 5 addresses in
+   * `to` and charges for it. It does not count as the test a campaign needs; use
+   * `testEmailCampaign` for that.
+   */
+  testEmailTemplate(
+    id: string,
+    body: TestEmailTemplateRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<EmailTestSendResult>> {
+    return this.request('POST', `/email/templates/${encodeURIComponent(id)}/test`, undefined, body, options);
+  }
+
+  // -------------------------------------------------------------------------
+  // Paging
+  // -------------------------------------------------------------------------
+
+  /**
+   * Walks every page of a cursor list and yields its rows. Pass any list method
+   * that takes a cursor, unbound: `client.paginate(client.listBrandsPage)`.
+   * For a list under an id, wrap it:
+   * `client.paginate((query) => client.listContactListMembers(id, query))`.
+   */
+  async *paginate<Query extends CursorQuery, Row>(
+    list: (query: Query, options?: RequestOptions) => Promise<ApiResponse<CursorPage<Row>>>,
+    query: Query = {} as Query,
+    options?: RequestOptions,
+  ): AsyncGenerator<Row, void, undefined> {
+    let cursor = query.cursor;
+    do {
+      const { data: page } = await list.call(this, { ...query, cursor }, options);
+      yield* page.data;
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor !== undefined);
+  }
+
   // -------------------------------------------------------------------------
   // Transport
   // -------------------------------------------------------------------------
@@ -1426,12 +2911,35 @@ export class PoliticalCommsClient {
     query?: Record<string, QueryValue>,
     body?: unknown,
     options: RequestOptions = {},
+    retryServerErrors = true,
   ): Promise<ApiResponse<T>> {
-    const response = await this.send(method, path, query, body, options, 'application/json');
+    const response = await this.send(method, path, query, body, options, 'application/json', retryServerErrors);
     return (await response.json()) as ApiResponse<T>;
   }
 
-  /** Sends a request with retries and returns the successful Response; throws PoliticalCommsError otherwise. */
+  /** The lists that return a whole array without a cursor return pages once one is sent. */
+  private requestPage<Row>(
+    path: string,
+    query: CursorQuery,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CursorPage<Row>>> {
+    return this.request(
+      'GET',
+      path,
+      { ...(query as Record<string, QueryValue>), cursor: query.cursor ?? 'start' },
+      undefined,
+      options,
+    );
+  }
+
+  /**
+   * Sends a request with retries and returns the successful Response; throws
+   * PoliticalCommsError otherwise. `retryServerErrors` is false for the paid
+   * calls and the submits that reach a registry, a carrier or Campaign Verify:
+   * a retry seconds after an unconfirmed call can be refused with a 409, which
+   * would hide the 5xx that says what to do next, and a repeated PIN request
+   * messages the contact again.
+   */
   private async send(
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
@@ -1439,6 +2947,7 @@ export class PoliticalCommsClient {
     body: unknown,
     options: RequestOptions,
     accept: string,
+    retryServerErrors = true,
   ): Promise<Response> {
     const url = new URL(this.baseUrl + path);
     if (query) {
@@ -1495,7 +3004,7 @@ export class PoliticalCommsClient {
           await sleep(this.rateLimitDelayMs(response, attempt));
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status)) {
+        if (retryServerErrors && RETRYABLE_STATUS.has(response.status)) {
           await sleep(backoffDelayMs(attempt));
           continue;
         }

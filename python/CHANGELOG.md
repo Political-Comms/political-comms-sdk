@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.32.0] - 2026-12-28
+
+### Behavior change
+- A 5xx is no longer retried automatically on `submit_brand`, `vet_brand`, `submit_campaign`, `submit_toll_free_verification`, `submit_campaign_verify_request`, `verify_campaign_verify_request_pin` and `resend_campaign_verify_request_pin`, matching the TypeScript SDK. 429 is still retried.
+
+### Added
+- `update_phone_number` takes the six STOP and START reply settings of a short code.
+- The webhook event `export.status_changed`.
+- Phone numbers: `list_available_phone_numbers`, `create_phone_number`, `get_phone_number`, `update_phone_number`, `delete_phone_number`.
+- Billing: `get_balance`, `update_balance`, `add_funds` (requires your own `idempotency_key`), `list_ledger_entries`, `list_invoices`.
+- Opt-outs: `list_opt_outs`, `create_opt_out`, `delete_opt_out`, `list_opt_out_groups`, `create_opt_out_group`, `update_opt_out_group`, `delete_opt_out_group`.
+- Domains: `list_domains`, `create_domain` (a purchase requires your own `idempotency_key`), `get_domain`, `delete_domain`, `verify_domain`.
+- `create_generation` takes `kind="email_template"` with `brief`, `brand_colors` and `source_html`. An email needs an `idempotency_key` of your own: the call raises `ValueError` without one.
+
 ## [0.31.0] - 2026-12-26
 
 ### Behavior change

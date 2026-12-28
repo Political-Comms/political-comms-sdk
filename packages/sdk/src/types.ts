@@ -49,6 +49,14 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * Options for a call that spends money and needs your own key: 16-200 printable
+ * characters, such as a UUID. Store it before the call so a retry can reuse it.
+ */
+export interface IdempotentRequestOptions extends RequestOptions {
+  idempotencyKey: string;
+}
+
 /** Rate limit state parsed from the most recent response headers. */
 export interface RateLimitState {
   /** X-RateLimit-Limit: requests allowed per hour. */
@@ -57,6 +65,45 @@ export interface RateLimitState {
   remaining: number;
   /** X-RateLimit-Reset: Unix timestamp (seconds) when the window resets. */
   reset: number;
+}
+
+export interface CursorQuery {
+  /** Rows per page, 1-200. Defaults to 50. */
+  limit?: number;
+  /** Cursor from the previous page's `next_cursor`. Never parse or build one. */
+  cursor?: string;
+}
+
+/** Who approved a project or an email campaign. */
+export interface ApprovedBy {
+  type: "api_key" | "user";
+  /** The API key's name, or the person's. Null when an approver decided from the emailed link. */
+  name: string | null;
+}
+
+/** What a paid call cost the organization. */
+export interface Charge {
+  product:
+    | "brand_registration"
+    | "brand_vetting"
+    | "campaign_verify"
+    | "campaign_activation"
+    | "phone_number_rental";
+  /** The fee at your organization's price, in dollars with two decimals. */
+  amount: string;
+  currency: "USD";
+  /**
+   * `charged`: taken from the balance by this call. `already_paid`: paid by an
+   * earlier call and not taken again. `refunded`: taken and returned, because
+   * the registry refused. `held` and `pending`: not settled yet; the next
+   * submit does not charge again.
+   */
+  status: "charged" | "already_paid" | "refunded" | "held" | "pending";
+}
+
+/** Success envelope of a paid call: `charge` sits beside `data`, and is null when nothing was owed. */
+export interface ChargedResponse<T> extends ApiResponse<T> {
+  charge: Charge | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -71,6 +118,153 @@ export interface Organization {
   status?: string;
   created_at?: string;
   [key: string]: unknown;
+}
+
+/**
+ * What this organization has set itself. The logo, tab icon and title are inherited from
+ * the nearest organization above that has one, so null means inherited, not missing.
+ * Colors, corners and font are not inherited.
+ */
+export interface OrganizationBranding {
+  /**
+   * Browser tab title, and the brand name shown to the organizations below when this one
+   * has its own app domain. Null: inherited.
+   */
+  page_title: string | null;
+  /** Address of the organization's own logo. Null: inherited. */
+  logo_url: string | null;
+  /** Address of the organization's own browser tab icon. Null: inherited. */
+  favicon_url: string | null;
+  /**
+   * Brand color for buttons and links, as hue, saturation and lightness: `215 60% 35%`.
+   * Null: the default color.
+   */
+  primary_color: string | null;
+  /** Brand color in dark mode, in the same form. Null: worked out from `primary_color`. */
+  primary_color_dark: string | null;
+  /** How round buttons and cards are. Null: the default. */
+  corner_style: "sharp" | "rounded" | "pill" | null;
+  /** The app font. Null: the default. */
+  font: "system" | "inter" | "serif" | "mono" | null;
+  [key: string]: unknown;
+}
+
+/**
+ * One organization, as `getOrganization` returns it. `name` here is `display_name` on
+ * `listOrganizations`.
+ */
+export interface OrganizationDetail {
+  /** Pass it as `organization_id` to work in this organization. */
+  id: string;
+  /** The organization directly above; null for a root organization. */
+  parent_id: string | null;
+  /** The name the app shows for the organization. */
+  name: string;
+  /** The account contact's first name. */
+  contact_first_name: string;
+  /** The account contact's last name. */
+  contact_last_name: string;
+  /** The account contact's email address. */
+  contact_email: string;
+  /**
+   * `active` can be used. `suspended`, `inactive` and `requested` (awaiting approval)
+   * cannot send.
+   */
+  status: "active" | "suspended" | "inactive" | "requested";
+  /** The account contact's phone, a US number in E.164 format. */
+  phone: string | null;
+  /** Where people in this organization, and in the ones below it, are told to ask for help. */
+  support_email: string | null;
+  /** Where billing email goes. */
+  billing_email: string | null;
+  /** An `http` or `https` address. */
+  website: string | null;
+  /** Mailing address, first line. */
+  street: string | null;
+  /** Mailing address, second line. */
+  street2: string | null;
+  /** Mailing address, city. */
+  city: string | null;
+  /** Mailing address, two-letter state or territory code. */
+  state: string | null;
+  /** Mailing address, ZIP code. */
+  postal_code: string | null;
+  branding: OrganizationBranding;
+  /** When it was created. */
+  created_at: string;
+  /** When it last changed. */
+  updated_at: string;
+  [key: string]: unknown;
+}
+
+export interface CreateOrganizationRequest {
+  /** The organization to create it under. Defaults to your key's own. */
+  organization_id?: string;
+  /** The name the app shows for the organization. */
+  name: string;
+  /** The account contact's first name. */
+  contact_first_name: string;
+  /** The account contact's last name. */
+  contact_last_name: string;
+  /** The account contact's email address. */
+  contact_email: string;
+  /** The account contact's phone, a US number in E.164 format. */
+  phone?: string | null;
+  /** Where people in this organization, and in the ones below it, are told to ask for help. */
+  support_email?: string | null;
+  /** Where billing email goes. */
+  billing_email?: string | null;
+  /** An `http` or `https` address. */
+  website?: string | null;
+  /** Mailing address, first line. */
+  street?: string | null;
+  /** Mailing address, second line. */
+  street2?: string | null;
+  /** Mailing address, city. */
+  city?: string | null;
+  /** Mailing address, two-letter state or territory code. */
+  state?: string | null;
+  /** Mailing address, ZIP code. */
+  postal_code?: string | null;
+}
+
+/**
+ * `logo_media_id` and `favicon_media_id` replace the `logo_url` and `favicon_url` of the
+ * read.
+ */
+export interface UpdateOrganizationBranding {
+  /**
+   * Browser tab title, and the brand name shown to the organizations below when this one
+   * has its own app domain. Null: inherited.
+   */
+  page_title?: string | null;
+  /**
+   * Id of a ready image from `GET /media`, up to 2 MB, in any organization your key
+   * reaches. The image is copied, so deleting the media file later does not remove the
+   * logo. Null: go back to the inherited logo.
+   */
+  logo_media_id?: string | null;
+  /** The browser tab icon, set the same way. */
+  favicon_media_id?: string | null;
+  /**
+   * Brand color for buttons and links, as hue, saturation and lightness: `215 60% 35%`.
+   * Null: the default color.
+   */
+  primary_color?: string | null;
+  /** Brand color in dark mode, in the same form. Null: worked out from `primary_color`. */
+  primary_color_dark?: string | null;
+  /** How round buttons and cards are. Null: the default. */
+  corner_style?: "sharp" | "rounded" | "pill" | null;
+  /** The app font. Null: the default. */
+  font?: "system" | "inter" | "serif" | "mono" | null;
+}
+
+/**
+ * Send only the fields to change, at least one. Inside `branding` too, a field you leave
+ * out keeps its value and null clears it.
+ */
+export interface UpdateOrganizationRequest extends Partial<Omit<CreateOrganizationRequest, "organization_id">> {
+  branding?: UpdateOrganizationBranding;
 }
 
 export interface HierarchyCampaign {
@@ -131,12 +325,240 @@ export interface Brand {
   /** Short internal note set in the dashboard or bulk CSV import; null when unset. */
   notes?: string | null;
   created_at?: string;
+  /**
+   * The organization that owns the brand. The same value as `org_id`, under the name
+   * every newer resource uses.
+   */
+  organization_id?: string;
+  /** Why the registry refused the brand. Null unless `status` is `REGISTRATION_FAILED`. */
+  status_reason?: string | null;
+  /**
+   * When `status` last changed. Null on a brand whose status has not changed since this
+   * field was added.
+   */
+  status_updated_at?: string | null;
+  /** `pending`, `complete`, `failed` or `expired`; null when no vetting was requested. */
+  vetting_status?: string | null;
+  /** Vetting score, 0 to 100; null until a vetting completes. */
+  vetting_score?: number | null;
+  /** When the vetting completed. */
+  vetted_at?: string | null;
+  /** When the vetting expires and must be renewed. */
+  vetting_expires_at?: string | null;
+  /** When the brand was last changed. */
+  updated_at?: string;
   [key: string]: unknown;
 }
 
 export interface ListBrandsQuery {
   organization_id?: string;
 }
+
+export type BrandEntityType =
+  | "PRIVATE_PROFIT"
+  | "PUBLIC_PROFIT"
+  | "NON_PROFIT"
+  | "GOVERNMENT";
+
+export type BrandVertical =
+  | "AGRICULTURE"
+  | "COMMUNICATION"
+  | "CONSTRUCTION"
+  | "EDUCATION"
+  | "ENERGY"
+  | "ENTERTAINMENT"
+  | "FINANCIAL"
+  | "GAMBLING"
+  | "GOVERNMENT"
+  | "HEALTHCARE"
+  | "HOSPITALITY"
+  | "INSURANCE"
+  | "MANUFACTURING"
+  | "NGO"
+  | "POLITICAL"
+  | "REAL_ESTATE"
+  | "RETAIL"
+  | "TECHNOLOGY";
+
+export interface BrandContactNumber {
+  /** US number in E.164 format. */
+  phone: string;
+  /** Who the number belongs to. */
+  label?: string;
+}
+
+/**
+ * One 10DLC brand, as `getBrand` and every brand write return it. The fields differ from
+ * the rows of `listBrands`.
+ */
+export interface BrandDetail {
+  /** Brand ID. */
+  id: string;
+  /** The organization that owns the brand. */
+  organization_id: string;
+  /** Legal name, exactly as on the organization's tax filing. */
+  company_name: string;
+  /** The name recipients know (the DBA name). Defaults to `company_name`. */
+  display_name: string | null;
+  /** Legal form. Required before `submit`. */
+  entity_type: string | null;
+  /**
+   * Industry. Use `POLITICAL` for campaigns, committees and PACs. Defaults to
+   * `COMMUNICATION`.
+   */
+  vertical: string | null;
+  /** Employer Identification Number, as `XX-XXXXXXX`. Required before `submit`. */
+  ein: string | null;
+  /** Contact email the registry may write to. Required before `submit`. */
+  email: string | null;
+  /** Contact phone, a US number in E.164 format. Required before `submit`. */
+  phone: string | null;
+  /** Contact first name. Required before `submit`. */
+  first_name: string | null;
+  /** Contact last name. Required before `submit`. */
+  last_name: string | null;
+  /** The organization's website, with its scheme. Required before `submit`. */
+  website: string | null;
+  /** Street address. Required before `submit`. */
+  street: string | null;
+  /** City. Required before `submit`. */
+  city: string | null;
+  /**
+   * Two-letter code of a US state, the District of Columbia or a territory. Required
+   * before `submit`.
+   */
+  state: string | null;
+  /** 5-digit ZIP or ZIP+4. Required before `submit`. */
+  postal_code: string | null;
+  /** Only `US` brands can be registered. */
+  country: string | null;
+  /** Ticker symbol. Required before `submit` when `entity_type` is `PUBLIC_PROFIT`. */
+  stock_symbol: string | null;
+  /**
+   * Exchange the stock trades on. Required before `submit` when `entity_type` is
+   * `PUBLIC_PROFIT`.
+   */
+  stock_exchange: string | null;
+  /** Short internal note. Never sent to the registry or to recipients. */
+  notes: string | null;
+  /**
+   * `DRAFT`: saved, not submitted. `REGISTRATION_PENDING`: with the registry. `OK`:
+   * registered. `REGISTRATION_FAILED`: refused; see `status_reason`.
+   */
+  status: "DRAFT" | "REGISTRATION_PENDING" | "OK" | "REGISTRATION_FAILED";
+  /** Why the registry refused the brand. Null unless `status` is `REGISTRATION_FAILED`. */
+  status_reason: string | null;
+  /** When `status` last changed. Null when that was before this was recorded. */
+  status_updated_at: string | null;
+  /**
+   * The registry's identity check: `UNVERIFIED`, `SELF_DECLARED`, `VERIFIED` or
+   * `VETTED_VERIFIED`.
+   */
+  identity_status: string | null;
+  /** The registry's ID for the brand; null until it is registered. */
+  tcr_brand_id: string | null;
+  /** `pending`, `complete`, `failed` or `expired`; null when no vetting was requested. */
+  vetting_status: string | null;
+  /** Vetting score, 0 to 100; null until a vetting completes. */
+  vetting_score: number | null;
+  /** The kind of vetting on record. */
+  vetting_class: string | null;
+  /** When the vetting completed. */
+  vetted_at: string | null;
+  /** When the vetting expires and must be renewed. */
+  vetting_expires_at: string | null;
+  /** Numbers that receive test sends for this brand. */
+  test_numbers: BrandContactNumber[];
+  /** Numbers added to every send for this brand. */
+  seed_numbers: BrandContactNumber[];
+  /** When the brand was created. */
+  created_at: string;
+  /** When the brand was last changed. */
+  updated_at: string;
+  [key: string]: unknown;
+}
+
+/** Only `company_name` is required to save a draft. */
+export interface CreateBrandRequest {
+  /** The organization to create the brand in. Defaults to your key's own. */
+  organization_id?: string;
+  /**
+   * A verified Campaign Verify request in your key's organizations. Its token is put on
+   * the new brand and reaches the registry when the brand is registered, so no `vet`
+   * call is needed. A request that is not verified, or has expired, is a `409`; a token
+   * Campaign Verify no longer accepts is a `422`. Either way no brand is created.
+   */
+  campaign_verify_request_id?: string;
+  /** Legal name, exactly as on the organization's tax filing. */
+  company_name: string;
+  /** The name recipients know (the DBA name). Defaults to `company_name`. */
+  display_name?: string;
+  /** Legal form. Required before `submit`. */
+  entity_type?: BrandEntityType;
+  /**
+   * Industry. Use `POLITICAL` for campaigns, committees and PACs. Defaults to
+   * `COMMUNICATION`.
+   */
+  vertical?: BrandVertical;
+  /** Employer Identification Number, as `XX-XXXXXXX`. Required before `submit`. */
+  ein?: string;
+  /** Contact email the registry may write to. Required before `submit`. */
+  email?: string;
+  /** Contact phone, a US number in E.164 format. Required before `submit`. */
+  phone?: string;
+  /** Contact first name. Required before `submit`. */
+  first_name?: string;
+  /** Contact last name. Required before `submit`. */
+  last_name?: string;
+  /** The organization's website, with its scheme. Required before `submit`. */
+  website?: string;
+  /** Street address. Required before `submit`. */
+  street?: string;
+  /** City. Required before `submit`. */
+  city?: string;
+  /**
+   * Two-letter code of a US state, the District of Columbia or a territory. Required
+   * before `submit`.
+   */
+  state?: string;
+  /** 5-digit ZIP or ZIP+4. Required before `submit`. */
+  postal_code?: string;
+  /** Only `US` brands can be registered. */
+  country?: "US";
+  /** Ticker symbol. Required before `submit` when `entity_type` is `PUBLIC_PROFIT`. */
+  stock_symbol?: string;
+  /**
+   * Exchange the stock trades on. Required before `submit` when `entity_type` is
+   * `PUBLIC_PROFIT`.
+   */
+  stock_exchange?: string;
+  /** Short internal note. Never sent to the registry or to recipients. */
+  notes?: string;
+  /** Numbers that receive test sends for this brand. Replaces the list. */
+  test_numbers?: BrandContactNumber[];
+  /** Numbers added to every send for this brand, billed like any recipient. Replaces the list. */
+  seed_numbers?: BrandContactNumber[];
+}
+
+/**
+ * Send only the fields to change. Once the brand is registered (`status` `OK`) only
+ * `email`, `phone`, `website`, `notes`, `test_numbers` and `seed_numbers` can change.
+ */
+export type UpdateBrandRequest = Partial<
+  Omit<CreateBrandRequest, "organization_id" | "campaign_verify_request_id">
+>;
+
+/**
+ * `external` orders a paid third-party vetting. `existing` applies a Campaign Verify
+ * token the committee already holds, free.
+ */
+export type VetBrandRequest =
+  | { type: "external" }
+  | {
+      type: "existing";
+      /** The token Campaign Verify issued to the committee. Treat it as a secret. */
+      campaign_verify_token: string;
+    };
 
 export interface Campaign {
   id?: string;
@@ -164,6 +586,100 @@ export interface Campaign {
   /** Extra START keywords beyond the stock set; [] when stock. */
   optin_keywords?: string[];
   created_at?: string;
+  /** The organization that owns the campaign: its brand's. */
+  organization_id?: string;
+  /** What the campaign is for, in plain words. Required before `submit`. */
+  description?: string | null;
+  /**
+   * The registry's use case. Fixed once the campaign has been submitted. A political
+   * brand must use `POLITICAL` (a for-profit political brand may also use
+   * `POLLING_VOTING`).
+   */
+  use_case?: string | null;
+  /**
+   * `draft`: saved, not submitted. `submitted`: being sent to the registry.
+   * `pending_approvals`: with the registry or the carriers. `active`: accepted by the
+   * registry; it can send once `sendable` is true. `failed`: not registered, because the
+   * registry refused it or could not be reached; `status_reason` says which, and it can
+   * be corrected and submitted again. `rejected`: refused by the registry or a carrier
+   * after it was registered, see `status_reason`. `suspended` and `expired`: ended by
+   * the registry or a carrier.
+   */
+  status?: "draft" | "submitted" | "pending_approvals" | "active" | "failed" | "rejected" | "suspended" | "expired";
+  /** Why the campaign is failed, rejected, suspended or expired. Null in every other status. */
+  status_reason?: string | null;
+  /**
+   * When `status` last changed, or when the registry or the carriers last answered: it
+   * also moves when `sendable` turns `true` and `status` stays `active`. Null when
+   * that was before this was recorded.
+   */
+  status_updated_at?: string | null;
+  /**
+   * True once the carriers have approved the campaign (`campaign_status` is
+   * `MNO_PROVISIONED`). Only a sendable campaign can send.
+   */
+  sendable?: boolean;
+  /** The registry's ID for the campaign; null until it is registered. */
+  tcr_campaign_id?: string | null;
+  /**
+   * One to five messages like the ones you will send. Each must name the brand. Most use
+   * cases need two; `submit` says when more are needed. Replaces the list.
+   */
+  sample_messages?: string[];
+  /** How a person agrees to receive these messages. Required before `submit`. */
+  message_flow?: string | null;
+  /** The reply to HELP, as declared to the registry. */
+  help_message?: string | null;
+  /** The confirmation a person gets when they opt in, as declared to the registry. */
+  optin_message?: string | null;
+  /** The confirmation a person gets when they opt out, as declared to the registry. */
+  optout_message?: string | null;
+  /** Help keywords declared to the registry, for example `HELP`. Stored in capitals. */
+  declared_help_keywords?: string[];
+  /**
+   * Opt-in keywords declared to the registry, for example `START`. Stored in capitals.
+   * The extra keywords your sender answers are `optin_keywords`.
+   */
+  declared_optin_keywords?: string[];
+  /**
+   * Opt-out keywords declared to the registry, for example `STOP`. Stored in capitals.
+   * The extra keywords your sender answers are `optout_keywords`.
+   */
+  declared_optout_keywords?: string[];
+  /**
+   * Whether messages carry links. When true, at least one sample must contain a link.
+   * Defaults to false.
+   */
+  embedded_link?: boolean;
+  /** Whether messages carry phone numbers. Defaults to false. */
+  embedded_phone?: boolean;
+  /** Whether the campaign will use 50 or more numbers. Defaults to false. */
+  number_pool?: boolean;
+  /** Whether the content is age-gated. Defaults to false. */
+  age_gated?: boolean;
+  /** Whether the content is about direct lending or loans. Defaults to false. */
+  direct_lending?: boolean;
+  /** Whether people opt in before receiving messages. Defaults to true. */
+  subscriber_optin?: boolean;
+  /** Whether people can opt out by keyword. Defaults to true. */
+  subscriber_optout?: boolean;
+  /** Whether people can ask for help by keyword. Defaults to true. */
+  subscriber_help?: boolean;
+  /** Link to the privacy policy. */
+  privacy_policy_link?: string | null;
+  /** Link to the terms and conditions. */
+  terms_and_conditions_link?: string | null;
+  /**
+   * Things the registry is likely to question, such as sample messages that read alike.
+   * Empty when there are none. A warning never blocks a submit.
+   */
+  warnings?: string[];
+  /** When the campaign was sent to the registry. */
+  submitted_at?: string | null;
+  /** When the carriers approved it. */
+  approved_at?: string | null;
+  /** When the campaign was last changed. */
+  updated_at?: string;
   [key: string]: unknown;
 }
 
@@ -201,6 +717,142 @@ export interface CampaignThroughput {
 export interface ListCampaignsQuery {
   organization_id?: string;
   brand_id?: string;
+}
+
+export type CampaignUseCase =
+  | "2FA"
+  | "ACCOUNT_NOTIFICATION"
+  | "CUSTOMER_CARE"
+  | "DELIVERY_NOTIFICATION"
+  | "FRAUD_ALERT"
+  | "HIGHER_EDUCATION"
+  | "LOW_VOLUME"
+  | "MARKETING"
+  | "MIXED"
+  | "POLLING_VOTING"
+  | "PUBLIC_SERVICE_ANNOUNCEMENT"
+  | "SECURITY_ALERT"
+  | "AGENTS_FRANCHISES"
+  | "CARRIER_EXEMPT"
+  | "CHARITY"
+  | "EMERGENCY"
+  | "K12_EDUCATION"
+  | "M2M"
+  | "POLITICAL"
+  | "PROXY"
+  | "PUBLIC_SAFETY_RESTRICTED"
+  | "SOCIAL"
+  | "SOLE_PROPRIETOR"
+  | "SWEEPSTAKE"
+  | "TRIAL"
+  | "UCAAS_HIGH"
+  | "UCAAS_LOW";
+
+/** `brand_id`, `name` and `use_case` are enough to save a draft. */
+export interface CreateCampaignRequest {
+  /** The organization that owns the brand. Defaults to your key's own. */
+  organization_id?: string;
+  /** The brand to register the campaign under. */
+  brand_id: string;
+  /** Your name for the campaign. */
+  name: string;
+  /** What the campaign is for, in plain words. Required before `submit`. */
+  description?: string;
+  /**
+   * The registry's use case. Fixed once the campaign has been submitted. A political
+   * brand must use `POLITICAL` (a for-profit political brand may also use
+   * `POLLING_VOTING`).
+   */
+  use_case: CampaignUseCase;
+  /**
+   * One to five messages like the ones you will send. Each must name the brand. Most use
+   * cases need two; `submit` says when more are needed. Replaces the list.
+   */
+  sample_messages?: string[];
+  /** How a person agrees to receive these messages. Required before `submit`. */
+  message_flow?: string;
+  /** The reply to HELP, as declared to the registry. */
+  help_message?: string;
+  /** The confirmation a person gets when they opt in, as declared to the registry. */
+  optin_message?: string;
+  /** The confirmation a person gets when they opt out, as declared to the registry. */
+  optout_message?: string;
+  /** Help keywords declared to the registry, for example `HELP`. Stored in capitals. */
+  declared_help_keywords?: string[];
+  /**
+   * Opt-in keywords declared to the registry, for example `START`. Stored in capitals.
+   * The extra keywords your sender answers are `optin_keywords`.
+   */
+  declared_optin_keywords?: string[];
+  /**
+   * Opt-out keywords declared to the registry, for example `STOP`. Stored in capitals.
+   * The extra keywords your sender answers are `optout_keywords`.
+   */
+  declared_optout_keywords?: string[];
+  /**
+   * Whether messages carry links. When true, at least one sample must contain a link.
+   * Defaults to false.
+   */
+  embedded_link?: boolean;
+  /** Whether messages carry phone numbers. Defaults to false. */
+  embedded_phone?: boolean;
+  /** Whether the campaign will use 50 or more numbers. Defaults to false. */
+  number_pool?: boolean;
+  /** Whether the content is age-gated. Defaults to false. */
+  age_gated?: boolean;
+  /** Whether the content is about direct lending or loans. Defaults to false. */
+  direct_lending?: boolean;
+  /** Whether people opt in before receiving messages. Defaults to true. */
+  subscriber_optin?: boolean;
+  /** Whether people can opt out by keyword. Defaults to true. */
+  subscriber_optout?: boolean;
+  /** Whether people can ask for help by keyword. Defaults to true. */
+  subscriber_help?: boolean;
+  /** Link to the privacy policy. */
+  privacy_policy_link?: string;
+  /** Link to the terms and conditions. */
+  terms_and_conditions_link?: string;
+  /**
+   * Short internal note. Never sent to the registry or to recipients. Send `null` to
+   * clear it.
+   */
+  notes?: string | null;
+}
+
+/**
+ * Send only the fields to change. Which fields a campaign takes depends on its status: a
+ * registered campaign in review takes `name`, `sample_messages`, `message_flow`,
+ * `help_message` and `embedded_link`, an approved one only `notes` and the six reply
+ * settings.
+ */
+export interface UpdateCampaignRequest
+  extends Partial<Omit<CreateCampaignRequest, "organization_id" | "brand_id">> {
+  /** Custom text added before the stock reply to STOP. null when none is set. */
+  optout_reply_prefix?: string | null;
+  /** Custom text added after the stock reply to STOP. null when none is set. */
+  optout_reply_suffix?: string | null;
+  /** Extra words that opt a person out, beyond the standard ones. Empty when stock. */
+  optout_keywords?: string[];
+  /** Custom text added before the stock reply to START. null when none is set. */
+  optin_reply_prefix?: string | null;
+  /** Custom text added after the stock reply to START. null when none is set. */
+  optin_reply_suffix?: string | null;
+  /** Extra words that opt a person back in, beyond the standard ones. Empty when stock. */
+  optin_keywords?: string[];
+}
+
+export interface SubmitCampaignRequest {
+  /**
+   * Why the refusal should be reviewed again, and what you changed. Only for a
+   * registered campaign that was refused.
+   */
+  appeal_reason?: string;
+}
+
+export interface DeactivateCampaignResult {
+  id: string;
+  deactivated: boolean;
+  [key: string]: unknown;
 }
 
 export type LinkDomainHealthStatus = "healthy" | "listed" | "blocked" | "low_clicks" | "unchecked";
@@ -265,6 +917,162 @@ export interface ListTrackingDomainsQuery {
   organization_id?: string;
 }
 
+/** One DNS record to create at your DNS provider; a host with several values is listed once per value. */
+export interface DomainDnsRecord {
+  type: "CNAME" | "A" | "TXT";
+  /** The full host name of the record. */
+  host: string;
+  /** The value to enter exactly as shown. */
+  value: string;
+}
+
+/** A link or app domain of your own that the platform serves. Discriminate on `purpose`. */
+export interface Domain {
+  /** A link domain's `id` is what a project takes as `link_tracking_domain_id`. */
+  id: string;
+  domain: string;
+  purpose: "link" | "app";
+  status:
+    | "pending_verification"
+    | "dns_verified"
+    | "provisioning_certificate"
+    | "provisioning_cloudfront"
+    | "active"
+    | "failed"
+    | "suspended";
+  /** Why setup failed, or that an active domain's DNS records can no longer be found. */
+  status_reason: string | null;
+  organization_id: string;
+  /** Link domains only; null on an app domain. */
+  shared_with_sub_organizations: boolean | null;
+  /** The records that point the domain here. */
+  dns_records: DomainDnsRecord[];
+  /** While the domain waits on you: when setup gives up and the setup fee is returned. */
+  publish_records_by: string | null;
+  /** Link domains only; null on an app domain. */
+  health: LinkDomainHealth | null;
+  /** Link domains only: the short internal note set in the app. */
+  notes: string | null;
+  verified_at: string | null;
+  created_at: string | null;
+  /** On the answer to `createDomain` only: the setup fee charged, in dollars. */
+  setup_fee?: string | null;
+  /** On the answer to `verifyDomain` only: what this check found. */
+  verification?: {
+    /** True when this check found the records; the domain is live when `status` is `active`. */
+    verified: boolean;
+    /** True when the domain had failed and this call started its setup again. */
+    restarted: boolean;
+    /** True when starting again charged the setup fee. */
+    setup_fee_charged: boolean;
+    /** What to do next, in plain words. */
+    message: string | null;
+  };
+  [key: string]: unknown;
+}
+
+/** A domain name bought through the platform. */
+export interface DomainRegistration {
+  id: string;
+  domain: string;
+  purpose: "registration";
+  status: "submitted" | "processing" | "active" | "failed" | "lapsed";
+  organization_id: string;
+  /** What the name was bought for. `link` is a subdomain, or `@` for the name itself. */
+  uses: { email: boolean; app: string | null; link: string | null };
+  /** What the first year cost, in dollars; null for a name not bought here. */
+  total: string | null;
+  /** `add_funds` when the balance did not cover a use's setup fee. */
+  action_needed: "add_funds" | null;
+  /** True once every use is set up. */
+  records_complete: boolean;
+  expires_at: string | null;
+  created_at: string | null;
+  [key: string]: unknown;
+}
+
+/** The price of a name. Nothing was bought or charged. */
+export interface DomainQuote {
+  domain: string;
+  purpose: "registration";
+  status: "quote";
+  available: boolean;
+  /** False when names with this ending are not sold here. */
+  ending_offered: boolean;
+  /** The first year, in dollars; send it back as `expected_total` to buy. */
+  total: string | null;
+  /** What each later year costs at today's prices. */
+  yearly_renewal: string | null;
+  /** False when your organization's details are incomplete and a purchase would be refused. */
+  registrant_complete: boolean;
+  /** The organization details still needed. */
+  registrant_missing: string[];
+  /** Similar names that can be bought. */
+  suggestions: Array<{ domain: string; total: string | null; yearly_renewal: string | null }>;
+  [key: string]: unknown;
+}
+
+export interface ListDomainsQuery {
+  /** `registration` lists the names bought here. Left out: link and app domains. */
+  purpose?: "link" | "app" | "registration";
+  /** Defaults to your key's own organization. */
+  organization_id?: string;
+  /** Rows per page, 1-200. Defaults to 50. */
+  limit?: number;
+  /** Cursor from the previous page's `next_cursor`. */
+  cursor?: string;
+}
+
+/** Add a domain you already own. */
+export interface AddDomainRequest {
+  /** The host name, without `https://` or a path. */
+  domain: string;
+  /** `link` for tracked links, `app` for the sign-in address. */
+  purpose: "link" | "app";
+  /** Link domains only; defaults to true. */
+  shared_with_sub_organizations?: boolean;
+  purchase?: false;
+  organization_id?: string;
+}
+
+/** Buy a domain. Without `expected_total` the answer is only the price. */
+export interface BuyDomainRequest {
+  /** The name to buy, such as `example.org`. */
+  domain: string;
+  purchase: true;
+  /** What to set up on the name; at least one. */
+  uses: {
+    /** Send email from the name. */
+    email?: boolean;
+    /** A one-word app subdomain. */
+    app?: string;
+    /** A one-word link subdomain, or `@` for the name itself. */
+    link?: string;
+  };
+  /** The `total` from the price answer. Send it to buy at that price. */
+  expected_total?: number | string;
+  organization_id?: string;
+}
+
+export type CreateDomainRequest = AddDomainRequest | BuyDomainRequest;
+
+/** A price (`status: 'quote'`), an added domain, or a purchase. */
+export type CreateDomainResult = DomainQuote | Domain | DomainRegistration;
+
+export interface DeleteDomainQuery {
+  /** The active link domain that takes over the unsent work of the one being removed. */
+  replacement_id?: string;
+}
+
+export interface DeleteDomainResult {
+  id: string;
+  deleted: boolean;
+  /** Work moved to `replacement_id`. */
+  moved: { projects: number; email_campaigns: number };
+  /** Until when links already sent keep working; null when the domain stopped at once. */
+  links_work_until: string | null;
+}
+
 export type PhoneNumberChannel = "10dlc" | "toll-free" | "short-code" | "rcs";
 export type PhoneNumberOwnerType =
   "campaign" | "toll_free_registration" | "short_code" | "unassigned";
@@ -291,7 +1099,104 @@ export interface PhoneNumber {
   shared?: boolean;
   /** The sharing organization's nickname for the number; null on owned rows. */
   nickname?: string | null;
+  /** Your own note on the number; null when unset and on shared rows. */
+  description?: string | null;
+  /** When the number was parked (not sending, not billed; released after 30 days). Null when in use. */
+  parked_at?: string | null;
   [key: string]: unknown;
+}
+
+export interface PhoneNumberShare {
+  /** The sub-organization the number is shared with. */
+  organization_id: string;
+  organization_name: string;
+  /** The name that organization sees the number under. */
+  nickname: string;
+  created_at: string;
+}
+
+/**
+ * One phone number, plus who it is shared with and its STOP and START reply
+ * settings. The settings apply to a short code; any other number reads null texts
+ * and empty keyword lists.
+ */
+export interface PhoneNumberDetail extends PhoneNumber {
+  /** Custom text added before the stock reply to STOP. null when none is set. */
+  optout_reply_prefix?: string | null;
+  /** Custom text added after the stock reply to STOP. null when none is set. */
+  optout_reply_suffix?: string | null;
+  /** Extra words that opt a person out, beyond the standard ones. Empty when stock. */
+  optout_keywords?: string[];
+  /** Custom text added before the stock reply to START. null when none is set. */
+  optin_reply_prefix?: string | null;
+  /** Custom text added after the stock reply to START. null when none is set. */
+  optin_reply_suffix?: string | null;
+  /** Extra words that opt a person back in, beyond the standard ones. Empty when stock. */
+  optin_keywords?: string[];
+  /** Empty when shared with none, and always empty on a shared row. */
+  shares: PhoneNumberShare[];
+}
+
+export interface CreatePhoneNumberRequest {
+  /** 1-25 numbers from `listAvailablePhoneNumbers`, in E.164 form. */
+  numbers: string[];
+  /** The 10DLC campaign that takes local numbers. Not sent with toll-free numbers. */
+  campaign_id?: string;
+  /** The organization that takes toll-free numbers. Not sent with `campaign_id`. */
+  organization_id?: string;
+}
+
+export interface ListAvailablePhoneNumbersQuery {
+  /** `local` (default) numbers go on a 10DLC campaign; `toll_free` are verified on their own. */
+  type?: "local" | "toll_free";
+  /** Three digits, such as `512`, or a toll-free prefix such as `833`. */
+  area_code?: string;
+  /** Two-letter state code. */
+  state?: string;
+  city?: string;
+  /** Digits the number must contain, up to 7. */
+  contains?: string;
+  /** The most numbers to return, 1-50, default 20. */
+  limit?: number;
+}
+
+export interface AvailablePhoneNumber {
+  /** E.164 form. */
+  number: string;
+  type: "local" | "toll_free";
+  /** Two-letter state, when the carrier gives one. */
+  state: string | null;
+  /** The rate center or city, when the carrier gives one. */
+  city: string | null;
+  features: Array<"sms" | "mms" | "voice">;
+}
+
+export interface UpdatePhoneNumberRequest {
+  /** Your own note, up to 100 characters; null clears it. */
+  description?: string | null;
+  /** For a parked 10DLC number: the campaign that takes it. */
+  campaign_id?: string;
+  /** For a parked toll-free number: `false` puts it back into use. */
+  parked?: false;
+  /** The whole list of sub-organizations the number is shared with; one left out loses it. */
+  shares?: Array<{ organization_id: string; nickname: string }>;
+  /** Short codes only, like the five below: sending one for another number is a 400. */
+  optout_reply_prefix?: string | null;
+  /** Custom text added after the stock reply to STOP; null clears it. */
+  optout_reply_suffix?: string | null;
+  /** Extra words that opt a person out. Replaces the list; [] is stock. */
+  optout_keywords?: string[];
+  /** Custom text added before the stock reply to START; null clears it. */
+  optin_reply_prefix?: string | null;
+  /** Custom text added after the stock reply to START; null clears it. */
+  optin_reply_suffix?: string | null;
+  /** Extra words that opt a person back in. Replaces the list; [] is stock. */
+  optin_keywords?: string[];
+}
+
+export interface ReleasedPhoneNumber {
+  id: string;
+  released: boolean;
 }
 
 export interface ListPhoneNumbersQuery {
@@ -323,6 +1228,12 @@ export interface TollFreeVerification {
   submitted_at?: string | null;
   verified_at?: string | null;
   created_at?: string;
+  /** Short internal note. Never sent to the carrier. */
+  notes?: string | null;
+  /** Why the carrier refused the verification. Null unless `status` is `Rejected`. */
+  status_reason?: string | null;
+  /** When `status` last changed; null when that is not on record. */
+  status_updated_at?: string | null;
   [key: string]: unknown;
 }
 
@@ -335,6 +1246,488 @@ export interface TollFreeVerificationDetail extends TollFreeVerification {
 export interface ListTollFreeVerificationsQuery {
   organization_id?: string;
   status?: TollFreeVerificationStatus;
+}
+
+export type TollFreeUseCase =
+  | "2FA"
+  | "App Notifications"
+  | "Appointments"
+  | "Auctions"
+  | "Auto Repair Services"
+  | "Bank Transfers"
+  | "Billing"
+  | "Booking Confirmations"
+  | "Business Updates"
+  | "COVID-19 Alerts"
+  | "Career Training"
+  | "Chatbot"
+  | "Conversational / Alerts"
+  | "Courier Services & Deliveries"
+  | "Emergency Alerts"
+  | "Events & Planning"
+  | "Financial Services"
+  | "Fraud Alerts"
+  | "Fundraising"
+  | "General Marketing"
+  | "General School Updates"
+  | "HR / Staffing"
+  | "Healthcare Alerts"
+  | "Housing Community Updates"
+  | "Insurance Services"
+  | "Job Dispatch"
+  | "Legal Services"
+  | "Mixed"
+  | "Motivational Reminders"
+  | "Notary Notifications"
+  | "Order Notifications"
+  | "Political"
+  | "Public Works"
+  | "Real Estate Services"
+  | "Religious Services"
+  | "Repair and Diagnostics Alerts"
+  | "Rewards Program"
+  | "Surveys"
+  | "System Alerts"
+  | "Voting Reminders"
+  | "Waitlist Alerts"
+  | "Webinar Reminders"
+  | "Workshop Alerts";
+
+/** Estimated messages a month. */
+export type TollFreeMessageVolume =
+  | "10"
+  | "100"
+  | "1,000"
+  | "10,000"
+  | "100,000"
+  | "250,000"
+  | "500,000"
+  | "750,000"
+  | "1,000,000"
+  | "5,000,000"
+  | "10,000,000+";
+
+interface TollFreeVerificationFields {
+  /**
+   * IDs of the toll-free numbers to verify, owned by the same organization. Required
+   * before `submit`. Cannot change after the first submit.
+   */
+  phone_number_ids?: string[];
+  /**
+   * The kind of organization. Required before `submit`. Sets `use_case` (`Political` for
+   * `political`, `Mixed` for the others) unless you send one in the same request.
+   */
+  org_type?: "political" | "501c3" | "501c4";
+  /**
+   * What the messages are for, as the carrier lists it. `Political` needs a
+   * `campaign_verify_token`.
+   */
+  use_case?: TollFreeUseCase;
+  /** Estimated messages a month. Required before `submit`. */
+  message_volume?: TollFreeMessageVolume;
+  /** Legal name of the organization. Required before `submit`. */
+  business_name?: string;
+  /** The organization's website, with its scheme. Required before `submit`. */
+  corporate_website?: string;
+  /** Street address. Required before `submit`. */
+  business_addr1?: string;
+  /** City. Required before `submit`. */
+  business_city?: string;
+  /** State. Required before `submit`. */
+  business_state?: string;
+  /** ZIP code. Required before `submit`. */
+  business_zip?: string;
+  /** Contact first name. Required before `submit`. */
+  business_contact_first_name?: string;
+  /** Contact last name. Required before `submit`. */
+  business_contact_last_name?: string;
+  /**
+   * Contact email. Use an address at the website's domain: carriers often refuse one
+   * that is not. Required before `submit`.
+   */
+  business_contact_email?: string;
+  /** Contact phone in E.164 format. Required before `submit`. */
+  business_contact_phone?: string;
+  /** Tax or registration number, such as the EIN. Required before `submit`. */
+  business_registration_number?: string;
+  /** What kind of number that is, such as `EIN`. Required before `submit`. */
+  business_registration_type?: string;
+  /** Two-letter ISO code of the country that issued it. Required before `submit`. */
+  business_registration_country?: string;
+  /** What you send and to whom. Required before `submit`. */
+  use_case_summary?: string;
+  /** A sample message. Required before `submit`. */
+  production_message_content?: string;
+  /** How people agree to receive the messages. Required before `submit`. */
+  opt_in_workflow?: string;
+  /** Pages or images that show the opt-in. The website is sent when there are none. */
+  opt_in_workflow_image_urls?: string[];
+  /** Whether the messages carry age-restricted content. */
+  age_gated_content?: boolean;
+}
+
+/** An update clears any of these with null. */
+interface TollFreeVerificationOptionalFields {
+  /** Trade name. The legal name is sent when there is none. */
+  doing_business_as?: string;
+  /** Second address line. */
+  business_addr2?: string;
+  /** Legal form. */
+  entity_type?: "SOLE_PROPRIETOR" | "PRIVATE_PROFIT" | "PUBLIC_PROFIT" | "NON_PROFIT" | "GOVERNMENT";
+  /**
+   * Anything else the reviewer should know. Required before `submit` with six or more
+   * numbers: say why you need them.
+   */
+  additional_information?: string;
+  /** Keywords people text to opt in. */
+  opt_in_keywords?: string;
+  /** The reply to HELP. */
+  help_message_response?: string;
+  /** The reply that confirms an opt-in. */
+  opt_in_confirmation_response?: string;
+  /** Privacy policy page. */
+  privacy_policy_url?: string;
+  /** Terms and conditions page. */
+  terms_and_condition_url?: string;
+  /** The reseller or software vendor filing for the organization, if any. */
+  isv_reseller?: string;
+  /**
+   * Campaign Verify token for toll-free. Required before `submit` when `use_case` is
+   * `Political`. Treat it as a secret; it is never returned.
+   */
+  campaign_verify_token?: string;
+  /** Short internal note. Never sent to the carrier. Null clears it. */
+  notes?: string | null;
+}
+
+/** Only `name` is required to save a draft. */
+export interface CreateTollFreeVerificationRequest
+  extends TollFreeVerificationFields, TollFreeVerificationOptionalFields {
+  /** The organization to create it in. Defaults to your key's own. */
+  organization_id?: string;
+  /** Your name for this verification. */
+  name: string;
+}
+
+/** Send only the fields to change. Once the carrier holds the verification, only `notes` can change. */
+export type UpdateTollFreeVerificationRequest = TollFreeVerificationFields & {
+  [Field in keyof TollFreeVerificationOptionalFields]?: TollFreeVerificationOptionalFields[Field] | null;
+} & { name?: string };
+
+// ---------------------------------------------------------------------------
+// Campaign Verify requests
+//
+// The check that a political committee is who it says it is, which carriers
+// require before a political 10DLC brand may send.
+// ---------------------------------------------------------------------------
+
+export type CampaignVerifyRequestStatus =
+  | "DRAFT"
+  | "REQUESTED"
+  | "IN_REVIEW"
+  | "APPROVED"
+  | "PIN_SENT"
+  | "VERIFIED"
+  | "REJECTED"
+  | "WITHDRAWN"
+  | "EXPIRED";
+
+/**
+ * Committee type code. Federal (FEC) codes are the single letters (`H` House, `S`
+ * Senate, `P` Presidential, `N`/`Q` PAC, `X`/`Y` party, and the rest of the FEC list).
+ * State, local and tribal codes are `CA` candidate, `PA` PAC, `PT` party, `BA` ballot
+ * measure, `OT` other.
+ */
+export type CampaignVerifyCommitteeType =
+  | "C"
+  | "D"
+  | "E"
+  | "H"
+  | "I"
+  | "N"
+  | "O"
+  | "P"
+  | "Q"
+  | "S"
+  | "U"
+  | "V"
+  | "W"
+  | "X"
+  | "Y"
+  | "Z"
+  | "CA"
+  | "PA"
+  | "OT"
+  | "BA"
+  | "PT";
+
+/**
+ * A token Campaign Verify issued for a verified committee. A registry takes it as proof
+ * of the verification.
+ */
+export interface CampaignVerifyToken {
+  /** Token ID. */
+  id: string;
+  /** The token, in the form a registry takes. Treat it as a secret. */
+  token: string;
+  /** What the token is for: `tcr` (10DLC), or `mno` (short code and toll-free). */
+  service: string;
+  /** `10dlc`, `short` or `tfree`. */
+  channel: string;
+  /** When Campaign Verify issued it. */
+  created_at: string | null;
+  /** When it stops being accepted. */
+  expires_at: string | null;
+  /** True once the token was revoked. */
+  revoked: boolean;
+  [key: string]: unknown;
+}
+
+export interface CampaignVerifyRequest {
+  /** Request ID. */
+  id: string;
+  /** The organization that owns the request. */
+  organization_id: string;
+  /**
+   * The brand the verification is on. Null until a brand names the request, or a token
+   * is imported onto one.
+   */
+  brand_id: string | null;
+  /** The committee's name, exactly as on its filing. */
+  name: string;
+  /**
+   * `DRAFT`: saved, not submitted. `REQUESTED` and `IN_REVIEW`: with Campaign Verify.
+   * `APPROVED` and `PIN_SENT`: approved, waiting for the PIN sent to the filing contact.
+   * `VERIFIED`: done; `tokens` holds the token. `REJECTED` and `WITHDRAWN`: closed
+   * without a verification. `EXPIRED`: verified, and `expires_at` has passed.
+   */
+  status: CampaignVerifyRequestStatus;
+  /** Reserved for the reason behind a refusal. Always null today: Campaign Verify gives none. */
+  status_reason: string | null;
+  /** When `status` last changed. Passing `expires_at` does not move it. */
+  status_updated_at: string | null;
+  /**
+   * `native`: submitted through this API or the dashboard. `imported`: verified
+   * elsewhere and brought in by its token.
+   */
+  origin: "native" | "imported";
+  /**
+   * Committee type code. Federal (FEC) codes are the single letters (`H` House, `S`
+   * Senate, `P` Presidential, `N`/`Q` PAC, `X`/`Y` party, and the rest of the FEC list).
+   * State, local and tribal codes are `CA` candidate, `PA` PAC, `PT` party, `BA` ballot
+   * measure, `OT` other. `null` on a renewal draft of a request imported without one,
+   * until it is set.
+   */
+  committee_type: CampaignVerifyCommitteeType | null;
+  /**
+   * `federal` for a committee registered with the FEC; `state` for a state, local or
+   * tribal committee. `null` only on a request imported without one.
+   */
+  campaign_locale: "federal" | "state" | null;
+  /** The committee's general contact email. */
+  general_campaign_email: string | null;
+  /**
+   * Level of a `state` committee. Required when `campaign_locale` is `state`; a
+   * `federal` committee has none.
+   */
+  locality: string | null;
+  /** City or county. Required when `locality` is `local`. */
+  city_county: string | null;
+  /** Tribal nation. Required when `locality` is `tribal`. */
+  tribal_location: string | null;
+  /** FEC committee ID. Required before `submit` when `campaign_locale` is `federal`. */
+  fec_committee_id: string | null;
+  /** The committee's EIN. Required before `submit`. */
+  committee_ein: string | null;
+  /**
+   * The committee's website, with its scheme. Required before `submit` when
+   * `campaign_locale` is `state`.
+   */
+  campaign_website: string | null;
+  /**
+   * The email on the committee's filing. With `verification_method: email`, the PIN is
+   * sent here. Required before `submit`.
+   */
+  filing_email: string | null;
+  /**
+   * The phone number on the committee's filing. With `verification_method: text`, the
+   * PIN is sent here. Required before `submit`.
+   */
+  filing_phone_number: string | null;
+  /**
+   * Where the committee's filing can be read online. A federal committee's must be on
+   * fec.gov. Required before `submit`.
+   */
+  filing_url: string | null;
+  /** How to find the committee on the page at `filing_url`, when the link does not open on it. */
+  filing_url_instructions: string | null;
+  /** Street address on the filing. Required before `submit`. */
+  filing_address_line1: string | null;
+  /** Second address line. */
+  filing_address_line2: string | null;
+  /** City on the filing. Required before `submit`. */
+  filing_city: string | null;
+  /** Two-letter state code on the filing. Required before `submit`. */
+  filing_state: string | null;
+  /** 5-digit ZIP or ZIP+4 on the filing. Required before `submit`. */
+  filing_zip: string | null;
+  /** Only `US` committees can be verified. */
+  filing_country: string | null;
+  /**
+   * How Campaign Verify sends the PIN: to `filing_email` or by text to
+   * `filing_phone_number`. Required before `submit`.
+   */
+  verification_method: string | null;
+  /**
+   * The election the committee is campaigning in, as `YYYY-MM-DD`. Required before
+   * `submit` for a federal `H`, `P`, `S` or `U` committee and a state `CA` or `PT`
+   * committee. A past date is accepted while the committee is still campaigning (a
+   * runoff).
+   */
+  election_date: string | null;
+  /**
+   * When the verification ends: the close of its election cycle. Null until the request
+   * is submitted.
+   */
+  expires_at: string | null;
+  /**
+   * True when `renew` will open a draft for the next cycle: the request is verified, a
+   * new cycle has begun, and it has not been renewed.
+   */
+  renewable: boolean;
+  /** The request this one renews. */
+  renewed_from_id: string | null;
+  /** The request that renews this one. */
+  renewed_by_id: string | null;
+  /**
+   * The tokens issued for this verification, newest first. Empty until the request is
+   * verified.
+   */
+  tokens: CampaignVerifyToken[];
+  /** When the request was created. */
+  created_at: string;
+  /** When the request was last changed. */
+  updated_at: string;
+  [key: string]: unknown;
+}
+
+export interface ListCampaignVerifyRequestsQuery extends CursorQuery {
+  /** `EXPIRED` matches a request whose `expires_at` has passed, and no other value then matches it. */
+  status?: CampaignVerifyRequestStatus;
+  /** Defaults to your key's own organization. */
+  organization_id?: string;
+}
+
+/** An update clears any of these with null. */
+interface CampaignVerifyFilingFields {
+  /**
+   * Level of a `state` committee. Required when `campaign_locale` is `state`; a
+   * `federal` committee has none.
+   */
+  locality?: "state" | "local" | "tribal";
+  /** City or county. Required when `locality` is `local`. */
+  city_county?: string;
+  /** Tribal nation. Required when `locality` is `tribal`. */
+  tribal_location?: string;
+  /** FEC committee ID. Required before `submit` when `campaign_locale` is `federal`. */
+  fec_committee_id?: string;
+  /** The committee's EIN. Required before `submit`. */
+  committee_ein?: string;
+  /**
+   * The committee's website, with its scheme. Required before `submit` when
+   * `campaign_locale` is `state`.
+   */
+  campaign_website?: string;
+  /**
+   * The email on the committee's filing. With `verification_method: email`, the PIN is
+   * sent here. Required before `submit`.
+   */
+  filing_email?: string;
+  /**
+   * The phone number on the committee's filing. With `verification_method: text`, the
+   * PIN is sent here. Required before `submit`.
+   */
+  filing_phone_number?: string;
+  /**
+   * Where the committee's filing can be read online. A federal committee's must be on
+   * fec.gov. Required before `submit`.
+   */
+  filing_url?: string;
+  /** How to find the committee on the page at `filing_url`, when the link does not open on it. */
+  filing_url_instructions?: string;
+  /** Street address on the filing. Required before `submit`. */
+  filing_address_line1?: string;
+  /** Second address line. */
+  filing_address_line2?: string;
+  /** City on the filing. Required before `submit`. */
+  filing_city?: string;
+  /** Two-letter state code on the filing. Required before `submit`. */
+  filing_state?: string;
+  /** 5-digit ZIP or ZIP+4 on the filing. Required before `submit`. */
+  filing_zip?: string;
+  /** Only `US` committees can be verified. */
+  filing_country?: "US";
+  /**
+   * How Campaign Verify sends the PIN: to `filing_email` or by text to
+   * `filing_phone_number`. Required before `submit`.
+   */
+  verification_method?: "email" | "text";
+  /**
+   * The election the committee is campaigning in, as `YYYY-MM-DD`. Required before
+   * `submit` for a federal `H`, `P`, `S` or `U` committee and a state `CA` or `PT`
+   * committee. A past date is accepted while the committee is still campaigning (a
+   * runoff).
+   */
+  election_date?: string;
+}
+
+/** Saves a draft. Nothing is sent or charged until `submitCampaignVerifyRequest`. */
+export interface CreateCampaignVerifyDraftRequest extends CampaignVerifyFilingFields {
+  /** The organization to create the request in. Defaults to your key's own. */
+  organization_id?: string;
+  /** The committee's name, exactly as on its filing. */
+  name: string;
+  /** The committee's general contact email. */
+  general_campaign_email: string;
+  /**
+   * Committee type code. Federal (FEC) codes are the single letters (`H` House, `S`
+   * Senate, `P` Presidential, `N`/`Q` PAC, `X`/`Y` party, and the rest of the FEC list).
+   * State, local and tribal codes are `CA` candidate, `PA` PAC, `PT` party, `BA` ballot
+   * measure, `OT` other.
+   */
+  committee_type: CampaignVerifyCommitteeType;
+  /**
+   * `federal` for a committee registered with the FEC; `state` for a state, local or
+   * tribal committee.
+   */
+  campaign_locale: "federal" | "state";
+}
+
+/** Brings in a verification issued elsewhere by its token, and puts it on a brand. Free. */
+export interface ImportCampaignVerifyRequest {
+  /** The token Campaign Verify issued to the committee. Treat it as a secret. */
+  token: string;
+  /** The brand to put the verification on. */
+  brand_id: string;
+}
+
+export type CreateCampaignVerifyRequestRequest =
+  | CreateCampaignVerifyDraftRequest
+  | ImportCampaignVerifyRequest;
+
+/** Drafts only. Send only the fields to change. */
+export type UpdateCampaignVerifyRequestRequest = {
+  [Field in keyof CampaignVerifyFilingFields]?: CampaignVerifyFilingFields[Field] | null;
+} & Partial<
+  Pick<
+    CreateCampaignVerifyDraftRequest,
+    "name" | "general_campaign_email" | "committee_type" | "campaign_locale"
+  >
+>;
+
+export interface VerifyCampaignVerifyPinRequest {
+  /** The PIN from the email or text Campaign Verify sent. */
+  pin: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -469,6 +1862,46 @@ export interface ContactListDetail {
   downloads?: ContactListDownloads;
   /** The email side; null when the list has none. `email.status` replaces polling a separate email list. */
   email?: ContactListEmail | null;
+  /**
+   * Which file column fills which field, including tags assigned automatically.
+   * Empty for a list that did not come from a file. The phone column of an
+   * import with no email column is missing here.
+   */
+  field_mapping?: ContactListFieldMapping[];
+  /** The list's counts as of its import and updates since. For live opt-outs per person, use `listContactListMembers`. */
+  stats?: ContactListStats;
+  [key: string]: unknown;
+}
+
+export type ContactListField =
+  | "phone"
+  | "email"
+  | "first_name"
+  | "last_name"
+  | "address"
+  | "address_line_2"
+  | "city"
+  | "state"
+  | "zip"
+  | "custom";
+
+export interface ContactListFieldMapping {
+  /** The column's header in the file. A file with no header row names its columns `Column 1`, `Column 2` and so on. */
+  column: string;
+  field: ContactListField;
+  /** The merge tag of a `custom` field. Present when `field` is `custom`, and only then. */
+  name?: string;
+}
+
+export interface ContactListStats {
+  /** Phone numbers on the list, or emails when it has only emails. */
+  total: number;
+  /** Valid phone numbers left after duplicates, bad numbers and opt-outs. */
+  textable: number;
+  /** Emails that can be sent to. */
+  emailable: number;
+  /** Phone numbers that had opted out, or unsubscribed emails when the list has only emails. */
+  opted_out: number;
   [key: string]: unknown;
 }
 
@@ -571,6 +2004,19 @@ export interface ImportContactListRequest {
    * live triggers of those tags (`Tag.live_triggers`), which MESSAGES them.
    */
   fire_triggers?: boolean;
+  /**
+   * Which column fills which field, instead of `phone_column`, `email_column`
+   * and `merge_tags`. Map `phone`, `email`, or both; each column and each
+   * field once.
+   */
+  field_mapping?: ContactListFieldMapping[];
+}
+
+/** Imports a file sent through `createUpload` instead of one at a `source_url`. */
+export interface ImportUploadedContactListRequest extends Omit<ImportContactListRequest, "source_url"> {
+  /** The upload's `id`. Importing the same upload again returns the first import. */
+  upload_id: string;
+  source_url?: never;
 }
 
 /** An email side queued with the list. Poll GET /contact-lists/{list_id} and read `email.status`. */
@@ -645,6 +2091,283 @@ export interface DeleteContactListResult {
   deleted?: boolean;
   [key: string]: unknown;
 }
+
+/** One person on a contact list. This is personal data. */
+export interface ContactListMember {
+  /** Identifies this entry on this list. */
+  id: string;
+  /**
+   * Phone number in E.164 format. On the `email` side, the phone as it was in the file,
+   * or null.
+   */
+  phone: string | null;
+  /**
+   * Email address. On the `text` side, the address found in one of the file's email
+   * columns, or null.
+   */
+  email: string | null;
+  /** Whether the person has opted out of texts (`text` side) or email (`email` side). */
+  opted_out: boolean;
+  /**
+   * The person's merge tag values, by tag name. A tag with no value for this person is
+   * left out.
+   */
+  fields: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface ListContactListMembersQuery extends CursorQuery {
+  /** Which side of the list to read. Defaults to the phone numbers, or the emails of an email-only list. Send the same value with every page. */
+  channel?: ContactListChannel;
+}
+
+// ---------------------------------------------------------------------------
+// Uploads
+// ---------------------------------------------------------------------------
+
+export interface CreateUploadRequest {
+  /**
+   * What the file is for. `contact_file`: a CSV of phone numbers, emails, or both, for
+   * `POST /contact-lists/import`.
+   */
+  purpose: "contact_file";
+  /** The file's name. */
+  filename: string;
+  /** The file's type. Send the same value as the `Content-Type` of the upload. */
+  content_type: "text/csv" | "application/csv" | "application/vnd.ms-excel" | "text/plain";
+  /**
+   * The file's exact size in bytes, at most 524288000 (500 MB). Storage refuses a file
+   * of any other size.
+   */
+  size_bytes: number;
+  /**
+   * The organization the file belongs to, one your key reaches. Defaults to the key's
+   * own. The import must be for the same organization.
+   */
+  organization_id?: string;
+}
+
+export interface Upload {
+  /** The upload's ID. Pass it as `upload_id` to the operation that uses the file. */
+  id: string;
+  /** What the file is for. */
+  purpose: "contact_file";
+  /** The organization the file belongs to. */
+  organization_id: string;
+  /** The request that sends the file. */
+  upload: {
+    /** HTTP method. */
+    method: "PUT";
+    /**
+     * Where to send the file's bytes. Works once. Treat it as a secret: anyone holding
+     * it can upload in your place.
+     */
+    url: string;
+    /**
+     * Send every one of these exactly as given, or storage refuses the file. Most HTTP
+     * clients set `Content-Length` themselves.
+     */
+    headers: Record<string, string>;
+    /** When the URL stops working. */
+    expires_at: string;
+  };
+  /** When the upload `id` stops working. Start the import before then. */
+  expires_at: string;
+  [key: string]: unknown;
+}
+
+// ---------------------------------------------------------------------------
+// People
+// ---------------------------------------------------------------------------
+
+/** A phone number or an email address your organization has contacted or tagged. */
+export interface Person {
+  /** Identifies the person. Use it with `GET /people/{id}/timeline`. */
+  id: string;
+  /** The organization this record belongs to. */
+  organization_id: string;
+  /**
+   * Which identifier this record is for: `text` for a phone number, `email` for an email
+   * address.
+   */
+  channel: ContactListChannel;
+  /**
+   * Phone number in E.164 format. On an `email` record, the phone one of your lists gave
+   * for the same person, or null.
+   */
+  phone: string | null;
+  /**
+   * Email address. On a `text` record, the email one of your lists gave for the same
+   * person, or null.
+   */
+  email: string | null;
+  /** First name, from your lists. */
+  first_name: string | null;
+  /** Last name, from your lists. */
+  last_name: string | null;
+  /** When the organization first contacted this identifier. */
+  first_contacted_at: string | null;
+  /** The day of the last contact. */
+  last_contacted_on: string | null;
+  /** Last link click. */
+  last_clicked_at: string | null;
+  /** Last reply. */
+  last_responded_at: string | null;
+  /** Last donation. */
+  last_donated_at: string | null;
+  /** Manual tags on either identifier. */
+  tags: Array<{
+    /** Tag ID. */
+    id: string;
+    /** Tag name. */
+    name: string;
+    /** `manual` or `activity`. */
+    kind: "manual" | "activity";
+    /** The phone or email that carries the tag. */
+    identifier: string;
+  }>;
+  /** Texting: lists and opt-outs. Null when the person has no phone number. */
+  text_status: {
+    /** Up to 50 of the organization's lists holding the phone number. */
+    lists: Array<{
+      /** Contact list ID. */
+      id: string;
+      /** List name. */
+      name: string;
+    }>;
+    /** The organization's active opt-outs for the number. Empty means none. */
+    opt_outs: Array<{
+      /** The opt-out list holding the number. Each covers one sender, such as a brand. */
+      list_name: string;
+      /** How the person opted out: `Replied`, `CSV Upload`, `Tagged` or `Manual`. */
+      method: string | null;
+      /** When. */
+      opted_out_at: string | null;
+    }>;
+    /** When the number opted out of every sender on the platform, or null. */
+    platform_opted_out_at: string | null;
+  } | null;
+  /** Email: lists and suppressions. Null when the person has no email address. */
+  email_status: {
+    /** Up to 50 of the organization's lists holding the address. */
+    lists: Array<{
+      /** Contact list ID. */
+      id: string;
+      /** List name. */
+      name: string;
+      /** The address's status on that list, such as `subscribed` or `unsubscribed`. */
+      status: string;
+    }>;
+    /**
+     * What stops the organization's email to the address, from one sender or all of
+     * them. Empty means nothing.
+     */
+    suppressions: Array<{
+      /** Why, such as `unsubscribe`, `bounce_permanent` or `complaint`. */
+      reason: string;
+      /** When. */
+      suppressed_at: string | null;
+    }>;
+  } | null;
+  [key: string]: unknown;
+}
+
+/** Send exactly one of `phone` and `email`; the match is exact. */
+export interface ListPeopleQuery extends CursorQuery {
+  /** E.164, such as "+12025550123". */
+  phone?: string;
+  email?: string;
+  /** Search this organization instead of the key's own. */
+  organization_id?: string;
+}
+
+export interface TimelineText {
+  /** Always `text`. */
+  type: "text";
+  /** Message ID. */
+  id: string;
+  /** When, in UTC. */
+  at: string;
+  /** `outbound` to the person, `inbound` from them. */
+  direction: "outbound" | "inbound";
+  /** Delivery status. */
+  status: string | null;
+  /** What was said. Null when it was erased. */
+  text: string | null;
+  /** Whether the content was erased at the person's request. */
+  erased: boolean;
+  /** Attached media. */
+  media_urls: string[];
+  /** Sending number. */
+  from: string | null;
+  /** Receiving number. */
+  to: string | null;
+  /** Whether it was an automatic reply, such as a STOP confirmation. */
+  auto_response: boolean;
+  project: {
+    /** Project ID. */
+    id: string;
+    /** Project name. */
+    name: string;
+  };
+  /** The tracked link in the message, or null. */
+  link: {
+    /** Where the tracked link leads. */
+    url: string | null;
+    /** First click, or null. */
+    first_clicked_at: string | null;
+    /** Number of clicks. */
+    clicks: number;
+  } | null;
+  [key: string]: unknown;
+}
+
+export interface TimelineEmail {
+  /** Always `email`. */
+  type: "email";
+  /** Message ID. */
+  id: string;
+  /** When, in UTC. */
+  at: string;
+  /** Delivery status. */
+  status: string | null;
+  /** The email campaign, or null. */
+  campaign: {
+    /** Email campaign ID. */
+    id: string;
+    /** Campaign name. */
+    name: string | null;
+  } | null;
+  /** The campaign's current subject, which may have been edited since this email went out. */
+  subject: string | null;
+  /** Sender name. */
+  from_name: string | null;
+  /** Sender address. */
+  from_address: string | null;
+  /** Sent. */
+  sent_at: string | null;
+  /** Delivered. */
+  delivered_at: string | null;
+  /** First opened. */
+  opened_at: string | null;
+  /** First clicked. */
+  first_clicked_at: string | null;
+  /** Unsubscribed from this email. */
+  unsubscribed_at: string | null;
+  /** Replied. */
+  replied_at: string | null;
+  /** Clicks in the last 365 days, without known bots. */
+  clicks: Array<{
+    /** When. */
+    at: string;
+    /** Link clicked. */
+    url: string;
+  }>;
+  [key: string]: unknown;
+}
+
+/** Discriminate on `type`. */
+export type TimelineEntry = TimelineText | TimelineEmail;
 
 // ---------------------------------------------------------------------------
 // Tags
@@ -893,6 +2616,345 @@ export interface SkipDaysField {
 }
 
 // ---------------------------------------------------------------------------
+// Opt-outs and opt-out groups
+// ---------------------------------------------------------------------------
+
+export interface OptOut {
+  id: string;
+  /** E.164 form. */
+  phone: string;
+  /** `replied` (the person texted STOP) cannot be removed through the API. */
+  method: "manual" | "tagged" | "replied" | "uploaded";
+  /** `some`: a START after a STOP reopened one campaign or number; others stay blocked. */
+  blocks: "all" | "some";
+  brand_id: string | null;
+  toll_free_verification_id: string | null;
+  /** The short code or shared number it applies to. */
+  phone_number_id: string | null;
+  /** When the three sender fields are null, it applies to every send of this organization. */
+  organization_id: string;
+  opted_out_at: string | null;
+  [key: string]: unknown;
+}
+
+export interface ListOptOutsQuery {
+  /** Only this number: E.164 or ten US digits. */
+  phone?: string;
+  /** Opt-outs that block this 10DLC brand. */
+  brand_id?: string;
+  /** Opt-outs that block this toll-free registration. */
+  toll_free_verification_id?: string;
+  /** Opt-outs that block a send from this number. */
+  phone_number_id?: string;
+  /** Defaults to your key's organization and every sub-organization. */
+  organization_id?: string;
+  /** Rows per page, 1-200. Defaults to 50. */
+  limit?: number;
+  /** Cursor from the previous page's `next_cursor`. */
+  cursor?: string;
+}
+
+/** A phone with exactly one sender, or a conversation alone. */
+export type CreateOptOutRequest =
+  | {
+      /** E.164 or ten US digits. */
+      phone: string;
+      brand_id: string;
+      toll_free_verification_id?: never;
+      phone_number_id?: never;
+      conversation_id?: never;
+    }
+  | {
+      phone: string;
+      toll_free_verification_id: string;
+      brand_id?: never;
+      phone_number_id?: never;
+      conversation_id?: never;
+    }
+  | {
+      phone: string;
+      /** A short code. */
+      phone_number_id: string;
+      brand_id?: never;
+      toll_free_verification_id?: never;
+      conversation_id?: never;
+    }
+  | {
+      /** Opts the person in that conversation out of the sender it uses. */
+      conversation_id: string;
+      phone?: never;
+      brand_id?: never;
+      toll_free_verification_id?: never;
+      phone_number_id?: never;
+    };
+
+export interface OptOutGroupMember {
+  kind: "brand" | "toll_free" | "short_code";
+  /** The brand, toll-free verification or phone number id, by `kind`. */
+  id: string;
+  /** For display. */
+  name: string;
+}
+
+/** Senders of one organization that honor each other's opt-outs. */
+export interface OptOutGroup {
+  id: string;
+  name: string;
+  organization_id: string;
+  members: OptOutGroupMember[];
+  created_at: string | null;
+  updated_at: string | null;
+  [key: string]: unknown;
+}
+
+export interface ListOptOutGroupsQuery {
+  organization_id?: string;
+  /** Rows per page, 1-200. Defaults to 50. */
+  limit?: number;
+  /** Cursor from the previous page's `next_cursor`. */
+  cursor?: string;
+}
+
+export interface CreateOptOutGroupRequest {
+  /** Unique within the organization, compared without case. */
+  name: string;
+  organization_id?: string;
+}
+
+export interface UpdateOptOutGroupRequest {
+  name?: string;
+  /** Every sender the group should hold after this call; `[]` empties it. */
+  members?: Array<Pick<OptOutGroupMember, "kind" | "id">>;
+}
+
+// ---------------------------------------------------------------------------
+// Segments
+//
+// A segment is a contact list built from rules, so its `id` is also a list id.
+// ---------------------------------------------------------------------------
+
+export interface TextSegmentOperation {
+  /**
+   * Who the operation matches. By project: `project_delivered`, `project_clicks`,
+   * `project_responses`, `project_no_responses`, `project_failed`. By list: `list_all`
+   * (everyone on it), `random_sample`, `list_area_codes`, `list_carriers`,
+   * `list_combine` (on any of several lists), `list_intersect` (on all of them).
+   */
+  type: "project_delivered" | "project_clicks" | "project_responses" | "project_no_responses" | "project_failed" | "list_all" | "random_sample" | "list_area_codes" | "list_carriers" | "list_combine" | "list_intersect";
+  /**
+   * What to do with the people it matches: `add` them, `subtract` them, or `intersect`
+   * to keep only those already in the segment who also match.
+   */
+  mode?: "add" | "subtract" | "intersect";
+  /** Project operations: the project. Send this or `all_projects`. */
+  project_id?: string;
+  /**
+   * Project operations: every project of the segment's brand, or of the organization
+   * when there is no `brand_id`.
+   */
+  all_projects?: boolean;
+  /** `list_all`, `random_sample`, `list_area_codes` and `list_carriers`: the list. */
+  source_list_id?: string;
+  /** `list_combine` and `list_intersect`: two or more lists. */
+  list_ids?: string[];
+  /** `list_area_codes`: three-digit area codes. */
+  area_codes?: string[];
+  /** `list_carriers`: the carriers. */
+  carriers?: Array<"att" | "verizon" | "tmobile" | "other" | "unknown">;
+  /** `random_sample`: how many people. */
+  sample_size?: number;
+  /** `random_sample`: a share of the list instead of `sample_size`. */
+  sample_percentage?: number;
+  /** Your own note. */
+  description?: string;
+}
+
+export interface TextSegmentRules {
+  /** Applied in order. Each phone number counts once. */
+  operations: TextSegmentOperation[];
+}
+
+export interface EmailSegmentRule {
+  /**
+   * What the rule looks at: `source_list` (membership of your lists), `field` (a merge
+   * field), `consent_source`, `added_at` (when the address joined its list),
+   * `engagement`, `donation_total`, `donation_count`, `donation_amount` (any single
+   * gift), `donation_recurring`, `donation_recency`, `donation_attribute` (a field on a
+   * gift), or `split` (a fixed share of the addresses).
+   */
+  type: "source_list" | "field" | "consent_source" | "added_at" | "engagement" | "donation_total" | "donation_count" | "donation_amount" | "donation_recurring" | "donation_recency" | "donation_attribute" | "split";
+  /**
+   * Every type but `split` needs one. `source_list`, `consent_source`: `in`, `not_in`.
+   * `field`: `equals`, `not_equals`, `contains`, `in`, `is_empty`, `is_not_empty`.
+   * `added_at`: `before`, `after`, `within_days`, `not_within_days`. `engagement`:
+   * `opened`, `not_opened`, `clicked`, `not_clicked`, `sent`, `not_sent`.
+   * `donation_total`, `donation_count`, `donation_amount`: `gte`, `lte`.
+   * `donation_recurring`: `is`, `is_not`. `donation_recency`: `within_days`,
+   * `not_within_days`. `donation_attribute`: `equals`, `contains`, `in`, `is_empty`.
+   */
+  operator?: string;
+  /** `source_list`: the lists. Segments cannot be a source. */
+  list_ids?: string[];
+  /**
+   * `field`: the merge field's name. `donation_attribute`: `refcode`, `source_code`,
+   * `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term` or
+   * `page_name`.
+   */
+  field?: string;
+  /** The value for `equals`, `not_equals` and `contains`. Case does not matter. */
+  value?: string;
+  /** The values for `in` and `not_in`: up to 100, or 20 for `consent_source`. */
+  values?: string[];
+  /** `added_at` and `donation_recency`: the number of days. */
+  days?: number;
+  /** `added_at` with `before` or `after`: the moment, in UTC. */
+  date?: string;
+  /**
+   * `engagement` and the donation rules but `donation_recurring` and `donation_recency`:
+   * only the last this many days. An `engagement` rule needs this, `campaign_id`, or
+   * both.
+   */
+  within_days?: number;
+  /** `engagement`: one email campaign. */
+  campaign_id?: string;
+  /** `donation_total` and `donation_amount`: dollars. */
+  amount?: number;
+  /** `donation_count`: number of gifts. */
+  count?: number;
+  /** `split`: start of the share, in percent. */
+  from?: number;
+  /**
+   * `split`: end of the share, in percent. Two segments split 0 to 50 and 50 to 100
+   * never overlap.
+   */
+  to?: number;
+}
+
+export interface EmailSegmentRules {
+  /** `and`: an address must match every rule. `or`: at least one. */
+  combinator?: "and" | "or";
+  /**
+   * Rules, or groups of rules. Groups nest three deep, and one segment holds up to 30
+   * rules in all.
+   */
+  rules: Array<EmailSegmentRule | EmailSegmentRules>;
+}
+
+export interface Segment {
+  /**
+   * Identifies the segment. A segment is a contact list, so this is also its list ID:
+   * use it in a project's `contact_list_ids`, or as an email campaign's `segment_id`.
+   */
+  id: string;
+  /** Name. */
+  name: string;
+  /** `text` holds phone numbers, `email` holds email addresses. */
+  channel: ContactListChannel;
+  /** The organization it belongs to. */
+  organization_id: string;
+  /** Text: the brand it is for, or null. */
+  brand_id: string | null;
+  /** Text: the toll-free verification it is for, or null. */
+  toll_free_verification_id: string | null;
+  /** Text: the short code it is for, or null. */
+  short_code_id: string | null;
+  /** Email: the only sending domain that may use it, or null for all of them. */
+  email_domain_id: string | null;
+  /** `processing` while it is being built or analyzed, `ready` to send to, or `failed`. */
+  status: "processing" | "ready" | "failed";
+  /** The rules it was built from. */
+  rules: TextSegmentRules | EmailSegmentRules;
+  /** How many people it holds. Null until it is first built. */
+  count: number | null;
+  /** Email: whether it is rebuilt every night. Always false for text. */
+  auto_refresh: boolean;
+  /** When it was last built, or null. */
+  last_built_at: string | null;
+  /** Why it failed, or null. */
+  status_reason: string | null;
+  /** Created. */
+  created_at: string;
+  /** Last changed. */
+  updated_at: string;
+  [key: string]: unknown;
+}
+
+export interface ListSegmentsQuery extends CursorQuery {
+  channel?: ContactListChannel;
+  organization_id?: string;
+}
+
+export interface PreviewTextSegmentRequest {
+  /** Always `text`. */
+  channel: "text";
+  /**
+   * The organization to work in, one your key reaches. Defaults to the brand's,
+   * verification's or short code's organization, else the key's own.
+   */
+  organization_id?: string;
+  /**
+   * The brand it is for: `all_projects` rules then cover that brand's projects only.
+   * Send at most one of `brand_id`, `toll_free_verification_id` and `short_code_id`.
+   */
+  brand_id?: string;
+  /** The toll-free verification it is for. */
+  toll_free_verification_id?: string;
+  /** The short code it is for. */
+  short_code_id?: string;
+  rules: TextSegmentRules;
+}
+
+export interface PreviewEmailSegmentRequest {
+  /** Always `email`. */
+  channel: "email";
+  /** The organization to work in, one your key reaches. Defaults to the key's own. */
+  organization_id?: string;
+  rules: EmailSegmentRules;
+}
+
+export type PreviewSegmentRequest = PreviewTextSegmentRequest | PreviewEmailSegmentRequest;
+
+export interface CreateTextSegmentRequest extends PreviewTextSegmentRequest {
+  /** Name. */
+  name: string;
+}
+
+export interface CreateEmailSegmentRequest extends PreviewEmailSegmentRequest {
+  /** Name. */
+  name: string;
+  /** Let only this sending domain use it. Omit for every domain. */
+  email_domain_id?: string | null;
+  /** Rebuild it every night. */
+  auto_refresh?: boolean;
+}
+
+export type CreateSegmentRequest = CreateTextSegmentRequest | CreateEmailSegmentRequest;
+
+export interface SegmentPreview {
+  /** `text` or `email`. */
+  channel: ContactListChannel;
+  /** The organization whose data was counted. */
+  organization_id: string;
+  /**
+   * How many people match, each phone number or email address once. Null when counting
+   * took too long.
+   */
+  count: number | null;
+  /** Email: whether more than `count` match. Counting stops at 500,000. */
+  capped: boolean;
+  [key: string]: unknown;
+}
+
+/** A text segment is built once, so only its `name` can change. */
+export interface UpdateSegmentRequest {
+  /** Name. */
+  name?: string;
+  rules?: EmailSegmentRules;
+  /** Email only: rebuild it every night. */
+  auto_refresh?: boolean;
+}
+
+// ---------------------------------------------------------------------------
 // Media
 // ---------------------------------------------------------------------------
 
@@ -1039,6 +3101,7 @@ export interface MediaImportResult {
   uploaded_via_api?: boolean;
   file_size_bytes?: number;
   name?: string;
+  file_type?: MediaFileType;
   [key: string]: unknown;
 }
 
@@ -1360,6 +3423,8 @@ export interface ProjectDetail extends SkipDaysField {
   sequence_send_time?: string | null;
   /** The project's follow-ups, each step naming its media by URL; null when it has none. */
   follow_ups?: ProjectFollowUpsDetail | null;
+  /** Who approved the project; null while it is not approved. An edit to what it sends clears it. */
+  approved_by?: ApprovedBy | null;
   [key: string]: unknown;
 }
 
@@ -2120,6 +4185,25 @@ export interface ProjectStatsRow {
   organization_name?: string;
   brand_name?: string | null;
   campaign_name?: string | null;
+  /** Triggered projects only: everyone who entered, whatever happened to them after. */
+  entered_recipients?: number;
+  /**
+   * Triggered projects only: tagged people a `tag` trigger did not enter because they
+   * are on no list the project may text.
+   */
+  not_in_scope_recipients?: number;
+  /**
+   * Broadcasts with follow-ups, while sending or paused: people still waiting for a
+   * follow-up, counted up to 100,000.
+   */
+  follow_ups_waiting?: number;
+  /** Present with `follow_ups_waiting`: true when the count stopped at 100,000. */
+  follow_ups_waiting_capped?: boolean;
+  /**
+   * Present with `follow_ups_waiting`: when the next follow-up is due, or null when
+   * nobody is waiting.
+   */
+  follow_ups_next_at?: string | null;
   [key: string]: unknown;
 }
 
@@ -2317,6 +4401,213 @@ export interface CopyProjectResult {
   [key: string]: unknown;
 }
 
+export interface ProjectEstimate {
+  /** The organization it was priced for. */
+  organization_id: string;
+  /** People who would get the first message. */
+  total_recipients: number;
+  /** Estimated cost in cents, follow-ups included. */
+  estimated_cost_cents: number;
+  /**
+   * How the audience came to `total_recipients`. One person can be counted under more
+   * than one reason.
+   */
+  audience: {
+    /** Contacts on the lists and tags you named. */
+    total_contacts: number;
+    /** Contacts on more than one of the lists, counted once in `total_recipients`. */
+    duplicates: number;
+    /** Left out because they opted out. */
+    opted_out: number;
+    /** Left out by `suppression_list_ids` or `suppression_tag_ids`. */
+    suppressed: number;
+  };
+  [key: string]: unknown;
+}
+
+/**
+ * The broadcast body of `createProject` without the fields that do not change
+ * the price. `protocol` and `message_text` are required unless `variants` is sent.
+ */
+export type EstimateProjectRequest = EstimateProjectFields & BroadcastMessageFields;
+
+interface EstimateProjectFields extends CreateLinkTrackingFields, SendTagFields {
+  /** Defaults to the key's own organization. */
+  organization_id?: string;
+  /** Defaults to 10dlc. */
+  channel?: ProjectChannel;
+  /** Send at least one list or one `tag_ids` entry. */
+  contact_list_ids?: string[];
+  suppression_list_ids?: string[];
+  media_ids?: string[];
+  opt_out_footer_enabled?: boolean;
+  /**
+   * The 10DLC campaign you will send on. With it, people opted out of its brand are left
+   * out of the count. Without it only organization-wide opt-outs are.
+   */
+  campaign_id?: string;
+  /**
+   * With `channel` `toll-free`: the registration you will send on, so its opt-outs are
+   * left out of the count.
+   */
+  toll_free_verification_id?: string;
+  /**
+   * The numbers you will send from (1-49). Optional. For short codes they decide which
+   * opt-outs apply.
+   */
+  phone_number_ids?: string[];
+  /** Follow-up texts, priced as if nobody replies or clicks before them. */
+  follow_ups?: ProjectFollowUps;
+}
+
+export interface RejectProjectRequest {
+  /** Why, for our logs only: the project does not show it. */
+  reason?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Text templates
+// ---------------------------------------------------------------------------
+
+/** One text, one saved question, or a whole survey. */
+export type TextTemplateType =
+  | "broadcast"
+  | "survey_question"
+  | "survey";
+
+export interface TextTemplateBroadcast {
+  /**
+   * The script. Merge tags such as `{first_name|Friend}` are kept as written and filled
+   * in when a project is sent. At most 10 SMS parts (1,530 GSM-7 or 670 Unicode
+   * characters), or 1,500 characters for MMS.
+   */
+  message_text: string;
+  /** Media file URLs, such as the `url` of a file from `GET /media`. */
+  media_urls?: string[];
+  /** How it is meant to be sent. Left out: `mms` when there is media, else `sms`. */
+  protocol?: ProjectProtocol;
+}
+
+export interface TextTemplateQuestion {
+  /** A `multiple_choice` question needs `response_options`; an `open_ended` one takes none. */
+  question_type: SurveyQuestionType;
+  /**
+   * The question, sent as written: the options are not added to it. Merge tags such as
+   * `{first_name|Friend}` are kept as written and filled in when a project is sent. At
+   * most 10 SMS parts (1,530 GSM-7 or 670 Unicode characters), or 1,500 characters for
+   * MMS.
+   */
+  question_text: string;
+  /** How it is sent. */
+  message_type?: ProjectProtocol;
+  /** Media file URLs, such as the `url` of a file from `GET /media`. */
+  media_urls?: string[] | null;
+  /** The answers it recognizes, or null. */
+  response_options?: Array<{
+    /** The digit a person replies with. */
+    value: number;
+    /** What the answer means. */
+    label: string;
+  }> | null;
+  /** Whether the question must be answered. */
+  is_required?: boolean;
+}
+
+export interface TextTemplateSurveyQuestion {
+  /** Position, from 1 with no gaps. */
+  sequence: number;
+  /** A `multiple_choice` question needs `response_options`; an `open_ended` one takes none. */
+  question_type: SurveyQuestionType;
+  /**
+   * The question, sent as written: the options are not added to it. Merge tags such as
+   * `{first_name|Friend}` are kept as written and filled in when a project is sent. At
+   * most 10 SMS parts (1,530 GSM-7 or 670 Unicode characters), or 1,500 characters for
+   * MMS.
+   */
+  question_text: string;
+  /** How it is sent. */
+  message_type?: ProjectProtocol;
+  /** Media file URLs, such as the `url` of a file from `GET /media`. */
+  media_urls?: string[] | null;
+  /** The answers it recognizes, or null. */
+  response_options?: Array<{
+    /** The digit a person replies with. */
+    value: number;
+    /** What the answer means. */
+    label: string;
+    /** The later question this answer jumps to. Left out: the next one in order. */
+    next_sequence?: number;
+  }> | null;
+  /** The later question a reply that matches no option jumps to. Null: the next one in order. */
+  no_match_sequence?: number | null;
+  /** Whether the question must be answered. */
+  is_required?: boolean;
+}
+
+export interface TextTemplateSurvey {
+  /** The first is an `intro`. A branch can only jump to a later question. */
+  questions: TextTemplateSurveyQuestion[];
+}
+
+export type TextTemplateContent = TextTemplateBroadcast | TextTemplateQuestion | TextTemplateSurvey;
+
+export interface TextTemplate {
+  /** Identifies the template. */
+  id: string;
+  /** The organization it belongs to. */
+  organization_id: string;
+  /**
+   * What it holds: one text (`broadcast`), one saved question (`survey_question`), or a
+   * whole survey (`survey`). It never changes.
+   */
+  type: TextTemplateType;
+  /** Name. Unique per organization and type, ignoring case. */
+  name: string;
+  /** A note about when to use it. */
+  description: string | null;
+  /** The script, in the shape its `type` takes. */
+  content: TextTemplateContent;
+  /** Created. */
+  created_at: string;
+  /** Last changed. */
+  updated_at: string;
+  [key: string]: unknown;
+}
+
+export interface ListTextTemplatesQuery extends CursorQuery {
+  type?: TextTemplateType;
+  /** Only names containing this text. Case does not matter. */
+  search?: string;
+  /** Defaults to the key's own organization. */
+  organization_id?: string;
+}
+
+interface CreateTextTemplateBase {
+  /** The organization to save it in, one your key reaches. Defaults to your key's own. */
+  organization_id?: string;
+  /** Name. Unique per organization and type, ignoring case. */
+  name: string;
+  /** A note about when to use it. */
+  description?: string | null;
+}
+
+/** `type` decides the shape of `content`. */
+export type CreateTextTemplateRequest = CreateTextTemplateBase &
+  (
+    | { type: "broadcast"; content: TextTemplateBroadcast }
+    | { type: "survey_question"; content: TextTemplateQuestion }
+    | { type: "survey"; content: TextTemplateSurvey }
+  );
+
+export interface UpdateTextTemplateRequest {
+  /** Name. Unique per organization and type, ignoring case. */
+  name?: string;
+  /** A note about when to use it. */
+  description?: string | null;
+  /** The full content, in the shape the stored `type` takes. */
+  content?: TextTemplateContent;
+}
+
 // ---------------------------------------------------------------------------
 // Conversations
 //
@@ -2329,6 +4620,53 @@ export interface CopyProjectResult {
 
 export type ConversationStatus = "active" | "inactive" | "opted_out";
 
+/**
+ * What a contact's reply does with your message's ask. Labeled by AI a few minutes after
+ * it arrives.
+ */
+export type ReplyReaction =
+  | "yes"
+  | "already_did"
+  | "cannot"
+  | "maybe"
+  | "question"
+  | "no"
+  | "stop"
+  | "distrust"
+  | "hostile"
+  | "wrong_person"
+  | "comment"
+  | "other";
+
+/** The issue a reply raises. */
+export type ReplyIssue =
+  | "economy"
+  | "cost_of_living"
+  | "taxes_spending"
+  | "healthcare"
+  | "abortion"
+  | "immigration"
+  | "crime_safety"
+  | "guns"
+  | "education"
+  | "housing"
+  | "energy_environment"
+  | "social_security_medicare"
+  | "foreign_policy"
+  | "elections_voting"
+  | "civil_rights"
+  | "government_trust"
+  | "infrastructure"
+  | "veterans"
+  | "candidate_party"
+  | "other";
+
+export type ReplyLeaning =
+  | "support"
+  | "oppose"
+  | "undecided"
+  | "unclear";
+
 export interface ConversationContact {
   phone_number?: string;
   [key: string]: unknown;
@@ -2338,6 +4676,7 @@ export interface ConversationContact {
 export interface Conversation {
   conversation_id?: string;
   project_id?: string;
+  /** The API sends null when the thread has no sending number; such a thread cannot take a reply. */
   from?: string;
   to?: string;
   /**
@@ -2355,6 +4694,29 @@ export interface Conversation {
   last_inbound_at?: string | null;
   last_outbound_at?: string | null;
   created_at?: string;
+  /** Tag names on the conversation, as in the app's inbox. */
+  tags?: string[];
+  /**
+   * Inbound messages nobody has read. `PATCH` with `read: true` sets it to 0; reading
+   * through the API does not.
+   */
+  unread_messages?: number;
+  /**
+   * What the contact's newest labeled reply does with your message's ask. The same keys
+   * as `insights.reactions` in the project report. Replies are labeled by AI a few
+   * minutes after they arrive; null until one is.
+   */
+  reply_reaction?: ReplyReaction | null;
+  /**
+   * The issue that reply raises, with the keys of `insights.issues`. null when it raises
+   * none, or when no reply is labeled yet.
+   */
+  reply_issue?: ReplyIssue | null;
+  /**
+   * Whether that reply is positive (`support`), negative (`oppose`), `undecided` or
+   * `unclear`. null when no reply is labeled yet.
+   */
+  reply_leaning?: ReplyLeaning | null;
   [key: string]: unknown;
 }
 
@@ -2393,6 +4755,8 @@ export interface ConversationMessage {
    * inbound messages received before this field was introduced.
    */
   carrier?: string | null;
+  /** The AI draft this message was sent from; null on every other message, and once the draft record is deleted. */
+  draft_id?: string | null;
   [key: string]: unknown;
 }
 
@@ -2409,12 +4773,32 @@ export interface ListConversationsQuery {
   /** 1-200, default 50. */
   limit?: number;
   cursor?: string;
+  /** Add `project_id` when you can: a label filter over every project is the slowest form of this call. */
+  reply_reaction?: ReplyReaction;
+  reply_issue?: ReplyIssue;
+  reply_leaning?: ReplyLeaning;
 }
 
 export interface ListConversationMessagesQuery {
   /** 1-200, default 50. */
   limit?: number;
   cursor?: string;
+}
+
+/** At least one field. A name in both tag lists is removed. */
+export interface UpdateConversationRequest {
+  /**
+   * Tags to add. Names are case-sensitive; use your organization's inbox tag names to
+   * match the app's.
+   */
+  add_tags?: string[];
+  /** Tags to remove. */
+  remove_tags?: string[];
+  /**
+   * Send `true` to mark every message in the conversation read. There is no way to mark
+   * one unread.
+   */
+  read?: true;
 }
 
 export interface ReplyToConversationRequest {
@@ -2590,6 +4974,292 @@ export interface GetLedgerUsageByInitiatorQuery {
 }
 
 // ---------------------------------------------------------------------------
+// Balance, ledger and invoices. Amounts are US dollars as decimal strings.
+// ---------------------------------------------------------------------------
+
+export interface GetBalanceQuery {
+  /** A sub-organization to read. Defaults to your key's own organization. */
+  organization_id?: string;
+}
+
+export interface AutoRecharge {
+  enabled: boolean;
+  /** The card is charged when the balance falls below this; null when never set. */
+  threshold: string | null;
+  /** The balance a recharge brings you back up to; null when never set. */
+  target: string | null;
+}
+
+export interface PaymentMethod {
+  /** The card network, such as `visa`. */
+  brand: string | null;
+  last4: string | null;
+  exp_month: number | null;
+  exp_year: number | null;
+  /** The card that `addFunds` and auto-recharge charge. */
+  is_default: boolean;
+}
+
+export interface Balance {
+  organization_id: string;
+  /** The prepaid balance; negative when a credit limit is in use. */
+  balance: string;
+  /** How far below zero the balance may go. */
+  credit_limit: string;
+  /** What a new send or purchase is checked against. */
+  available: string;
+  currency: "USD";
+  auto_recharge: AutoRecharge;
+  /** Null when the cards could not be read just now, which is not the same as none saved. */
+  payment_methods: PaymentMethod[] | null;
+  [key: string]: unknown;
+}
+
+export interface UpdateBalanceRequest {
+  /** Send only what you are changing. */
+  auto_recharge: {
+    enabled?: boolean;
+    /** Charge the card when the balance falls below this many dollars. */
+    threshold?: number;
+    /** Top up to this many dollars; at least 50 above `threshold`. */
+    target?: number;
+  };
+}
+
+export interface AddFundsRequest {
+  /** US dollars to add, 5 to 50,000, in whole cents. */
+  amount: number;
+}
+
+export interface FundsPayment {
+  organization_id: string;
+  amount: string;
+  currency: "USD";
+  /** `processing`: the outcome is not known yet; do not send it again under a new key. */
+  status: "charged" | "processing";
+  [key: string]: unknown;
+}
+
+export type LedgerEntryType = "usage" | "payment" | "refund" | "adjustment";
+
+export interface LedgerEntry {
+  /** Never changes, including while an entry for today is still growing. */
+  id: string;
+  type: LedgerEntryType;
+  /** Signed: negative takes from the balance. Can have more than two decimals. */
+  amount: string;
+  currency: "USD";
+  /** In words; the wording can change, so use `type` and `product_code` in code. */
+  description: string;
+  /** As in `listPrices`; null when the entry is not for a product. */
+  product_code: string | null;
+  /** For texts and lookups, added up per day, the start of that UTC day. */
+  created_at: string;
+  /** On a payment, a PDF receipt link that works for five minutes; treat it as a secret. */
+  receipt_url: string | null;
+  [key: string]: unknown;
+}
+
+export interface ListLedgerEntriesQuery {
+  organization_id?: string;
+  type?: LedgerEntryType;
+  /** First UTC day, `YYYY-MM-DD`, included. Defaults to 29 days before `to`. */
+  from?: string;
+  /** Last UTC day, `YYYY-MM-DD`, included. Defaults to today. */
+  to?: string;
+  /** Rows per page, 1-200. Defaults to 50. */
+  limit?: number;
+  /** Cursor from the previous page's `next_cursor`; it remembers `from` and `to`. */
+  cursor?: string;
+}
+
+/** One closed month of an organization's ledger. */
+export interface Invoice {
+  invoice_number: string;
+  /** The month, `YYYY-MM`. */
+  period: string;
+  period_start: string;
+  period_end: string;
+  currency: "USD";
+  opening_balance: string;
+  /** Charges in the month, as a positive amount. */
+  usage: string;
+  payments: string;
+  /** Refunds and adjustments. */
+  credits: string;
+  closing_balance: string;
+  /** A PDF link that works for five minutes; treat it as a secret. Null until made. */
+  download_url: string | null;
+  [key: string]: unknown;
+}
+
+export interface ListInvoicesQuery {
+  organization_id?: string;
+  /** Rows per page, 1-200. Defaults to 50. */
+  limit?: number;
+  /** Cursor from the previous page's `next_cursor`. */
+  cursor?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Prices
+// ---------------------------------------------------------------------------
+
+/** What one organization pays for one product. */
+export interface Price {
+  /**
+   * The price's own name, unique in the list, such as `brand_10dlc`. New products add
+   * keys, so ignore one you do not know.
+   */
+  key: string;
+  /**
+   * The code the charge carries, the same as `productCode` in `GET /ledger/usage`.
+   * Several prices can share one: `sms_outbound` is the code on every channel. Null for
+   * voter records, which are paid by card and never appear in the ledger.
+   */
+  product_code: string | null;
+  /** The messaging channel the price is for; null when the product is not tied to one. */
+  channel: "10dlc" | "toll-free" | "short-code" | null;
+  /**
+   * What one `unit_price` buys. An SMS you send is billed per `segment`: a text over 160
+   * characters, or over 70 with emoji or other special characters, is more than one. An
+   * MMS is one `message` whatever its length.
+   */
+  unit: "segment" | "message" | "email" | "number" | "month" | "one_time" | "draft" | "analysis" | "record" | "thousand_impressions";
+  /**
+   * Dollars per `unit`, with up to six decimals. With `volume_tiers`, the price of the
+   * next unit this month.
+   */
+  unit_price: number;
+  currency: "USD";
+  /**
+   * Volume prices, or null when the price is flat. Each unit is billed at the tier its
+   * place in the calendar month (UTC) falls in; reaching a tier never reprices earlier
+   * units. The count starts again each month and includes sub-organizations' usage.
+   */
+  volume_tiers: Array<{
+    /** Units already billed this month when the tier begins. The first tier begins at 0. */
+    min_units: number;
+    /** Dollars per unit in this tier. */
+    unit_price: number;
+  }> | null;
+  [key: string]: unknown;
+}
+
+export interface ListPricesQuery extends CursorQuery {
+  /** Defaults to the key's own organization. */
+  organization_id?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Exports
+// ---------------------------------------------------------------------------
+
+export type ExportType =
+  | "project_results"
+  | "ledger"
+  | "email_recipients";
+
+/**
+ * `data_export` is every person texted with delivery and replies; `responses` is one row
+ * per reply; `survey_responses` is one row per person with an answer per question;
+ * `link_clicks` is one row per click.
+ */
+export type ProjectExportFile =
+  | "data_export"
+  | "responses"
+  | "survey_responses"
+  | "link_clicks";
+
+export type ExportStatus =
+  | "processing"
+  | "completed"
+  | "failed"
+  | "expired";
+
+export interface Export {
+  /** Identifies the export. */
+  id: string;
+  /** The organization the data belongs to. */
+  organization_id: string;
+  /** What was exported. */
+  type: ExportType;
+  /** Which file of a project it is. Null unless `type` is `project_results`. */
+  file: ProjectExportFile | null;
+  /** The project, on a `project_results` export. */
+  project_id: string | null;
+  /** The email campaign, on an `email_recipients` export. */
+  email_campaign_id: string | null;
+  /** First day covered (UTC), on a `ledger` export. */
+  from: string | null;
+  /** Last day covered (UTC), on a `ledger` export. */
+  to: string | null;
+  /**
+   * `processing` while the file is being built, `completed` when it can be downloaded,
+   * `failed` when it could not be built, `expired` when the file is no longer kept.
+   */
+  status: ExportStatus;
+  /** Why it failed or expired. Null otherwise. */
+  status_reason: string | null;
+  /** When it reached this status. */
+  status_updated_at: string;
+  /** Name of the CSV file. */
+  file_name: string;
+  /** Size in bytes. Null until the file is built. */
+  file_size: number | null;
+  /** Requested. */
+  created_at: string;
+  /**
+   * When the file is deleted, 90 days after the request. Null for a project's copy of
+   * record, which is kept for years.
+   */
+  expires_at: string | null;
+  /**
+   * A link to the CSV that works for five minutes and needs no API key, so treat it as a
+   * secret. Set only by `GET /exports/{id}` on a `completed` export; read again for a
+   * new link.
+   */
+  download_url: string | null;
+  /** When `download_url` stops working. */
+  download_url_expires_at: string | null;
+  [key: string]: unknown;
+}
+
+export interface ListExportsQuery extends CursorQuery {
+  type?: ExportType;
+  organization_id?: string;
+}
+
+export interface CreateProjectResultsExportRequest {
+  type: "project_results";
+  /** The project, in any organization your key reaches. */
+  project_id: string;
+  file?: ProjectExportFile;
+}
+
+/** At most 365 days. */
+export interface CreateLedgerExportRequest {
+  type: "ledger";
+  /** Whose ledger, an organization your key reaches. Defaults to your key's own. */
+  organization_id?: string;
+  /** First day, `YYYY-MM-DD` in UTC. Defaults to 29 days before `to`. */
+  from?: string;
+  /** Last day, `YYYY-MM-DD` in UTC. Defaults to today. */
+  to?: string;
+}
+
+export interface CreateEmailRecipientsExportRequest {
+  type: "email_recipients";
+  /** The email campaign, in any organization your key reaches. */
+  email_campaign_id: string;
+}
+
+export type CreateExportRequest =
+  | CreateProjectResultsExportRequest
+  | CreateLedgerExportRequest
+  | CreateEmailRecipientsExportRequest;
+
+// ---------------------------------------------------------------------------
 // Email
 //
 // Write endpoints need the email entitlement on the organization and return
@@ -2616,13 +5286,55 @@ export interface EmailDnsRecord {
   name: string;
   value: string | null;
   purpose?: string | null;
+  /**
+   * What the record is for: `dkim_1`, `dkim_2`, `dkim_3`, `mail_from_cname`,
+   * `mail_from_mx`, `mail_from_spf`, `dmarc`, `postmaster_txt`, or `ownership_txt`.
+   */
+  key?: string;
+  /** The part of sending the record supports. */
+  capability?: "sending" | "alignment" | "postmaster";
+  /** Full host name to create the record at. */
+  host?: string;
+  /** `MX` records only. */
+  priority?: number;
+  /** `false` when sending does not depend on the record. */
+  required?: boolean;
+  /** Where the value comes from. Informational. */
+  source?: string;
+  /** Always `customer`. */
+  written_by?: string;
+  /** When a DNS check first saw the record. */
+  verified_at?: string | null;
+  /** When the part of sending it supports was confirmed with the record in place. */
+  confirmed_at?: string | null;
+  /** The check that confirmed it. */
+  confirmed_by?: string | null;
+  /**
+   * What public DNS returned instead of `value` at the last check. Null when the record
+   * matches or nothing was found.
+   */
+  observed_value?: string | null;
+  /** `true` when a record that was verified has since changed or disappeared. */
+  drifted?: boolean;
+  /**
+   * For a record public DNS does not show yet: `propagating` when your own name servers
+   * already serve it, `wrong` when they serve a different value. Absent before the first
+   * check.
+   */
+  propagation?: "propagating" | "wrong" | null;
+  /** What your own name servers returned at the last check. Absent before the first check. */
+  observed_at_authority?: string | null;
+  /** Checks in a row that did not find the record. Absent before the first check. */
+  miss_count?: number;
+  /** On a `dmarc` CNAME only: the DMARC policy we publish at its target. */
+  hosted_value?: string | null;
   [key: string]: unknown;
 }
 
 export interface EmailDomain {
   id: string;
   domain: string;
-  status: "pending" | "active" | "failed";
+  status: "pending" | "pending_records" | "verifying" | "active" | "failed";
   dns_records?: EmailDnsRecord[];
   verification?: Record<string, string | null>;
   error_message?: string | null;
@@ -2633,16 +5345,19 @@ export interface EmailDomain {
 }
 
 export interface ListEmailDomainsQuery extends EmailPageQuery {
+  organization_id?: string;
   search?: string;
 }
 
 // ---------------------------------------------------------------------------
-// Webhook endpoints (read-only; created and edited in the dashboard)
+// Webhook endpoints
 // ---------------------------------------------------------------------------
 
-/** An outbound webhook endpoint of your organization. The signing secret is never returned. */
+/** An outbound webhook endpoint. No read returns the signing secret. */
 export interface WebhookEndpoint {
   id: string;
+  /** The organization whose events it receives. */
+  organization_id?: string;
   name: string;
   url: string;
   /** False when you or the platform switched the endpoint off. */
@@ -2666,6 +5381,95 @@ export interface ListWebhookEndpointsQuery {
   limit?: number;
   /** Cursor from the previous page's `next_cursor`. */
   cursor?: string;
+  organization_id?: string;
+}
+
+/** Every event a webhook endpoint can subscribe to. */
+export type WebhookEventType =
+  | "message.sent"
+  | "message.delivered"
+  | "message.failed"
+  | "message.replied"
+  | "link.clicked"
+  | "email.delivered"
+  | "email.bounced"
+  | "email.complained"
+  | "email.unsubscribed"
+  | "email.clicked"
+  | "email.replied"
+  | "email.sent"
+  | "email.failed"
+  | "email.opened"
+  | "contact_list.analyzed"
+  | "draft.status_changed"
+  | "conversation.status_changed"
+  | "brand.status_changed"
+  | "campaign.status_changed"
+  | "campaign_verify_request.status_changed"
+  | "toll_free_verification.status_changed"
+  | "export.status_changed";
+
+export interface CreateWebhookEndpointRequest {
+  /**
+   * Your label for the endpoint. Unique among the organization's endpoints; a deleted
+   * endpoint's name can be used again.
+   */
+  name: string;
+  /**
+   * Where events are sent. Must use `https`, hold no username or password, and be a
+   * public host: a private, loopback or internal address is refused.
+   */
+  url: string;
+  /** Defaults to `message.sent`, `message.delivered` and `message.failed`. */
+  event_types?: WebhookEventType[];
+  /** Whether events are delivered to this endpoint. */
+  enabled?: boolean;
+  /** The sub-organization the endpoint is for. Defaults to your key's own organization. */
+  organization_id?: string;
+}
+
+/** Send only the fields to change; `event_types` replaces the whole list. */
+export interface UpdateWebhookEndpointRequest {
+  /**
+   * Your label for the endpoint. Unique among the organization's endpoints; a deleted
+   * endpoint's name can be used again.
+   */
+  name?: string;
+  /**
+   * Where events are sent. Must use `https`, hold no username or password, and be a
+   * public host: a private, loopback or internal address is refused.
+   */
+  url?: string;
+  event_types?: WebhookEventType[];
+  /** Whether events are delivered to this endpoint. */
+  enabled?: boolean;
+}
+
+/** The create response: the only one that carries the signing secret. */
+export interface WebhookEndpointWithSecret extends WebhookEndpoint {
+  /** The signing secret. Shown only in this response: store it now. */
+  secret: string;
+}
+
+export interface WebhookEndpointSecret {
+  /** Webhook endpoint ID. */
+  id: string;
+  /** The signing secret. Shown only in this response: store it now. */
+  secret: string;
+}
+
+export interface TestWebhookEndpointResult {
+  /** The endpoint the event is sent to. */
+  endpoint_id: string;
+  /** ID of this delivery, for support requests. */
+  delivery_id: string;
+  /** Always `queued`: the event has not been sent yet. */
+  status: "queued";
+  [key: string]: unknown;
+}
+
+export interface ListEmailSendersQuery {
+  organization_id?: string;
 }
 
 /** Status of this address in Google's Gmail Verified Sender Program, submitted through Campaign Verify. Read-only. */
@@ -2691,10 +5495,11 @@ export interface EmailSenderIdentity {
   from_local_part?: string;
   from_name?: string;
   reply_to?: string | null;
-  status: "draft" | "active" | "paused";
+  status: "draft" | "pending" | "active" | "paused";
   physical_address?: string | null;
   disclaimer?: string | null;
   disclaimer_required?: boolean;
+  /** The API sends null when it was not answered. */
   authorized_by_candidate?: boolean;
   gmail_verified_sender?: GmailVerifiedSender | null;
   created_at?: string;
@@ -2793,6 +5598,7 @@ export interface EmailCampaign extends SkipDaysField {
   /** The trigger of a triggered campaign; null otherwise. */
   trigger?: Trigger | null;
   status: EmailCampaignStatus;
+  /** The API sends null for a dashboard draft with no sender chosen yet. */
   sender_identity_id: string;
   list_ids?: string[];
   suppression_list_ids?: string[];
@@ -2838,8 +5644,17 @@ export interface EmailCampaign extends SkipDaysField {
    * branded only while `status` is `active`; any other status means the send
    * falls back to the platform link host.
    */
-  tracking_domain?: { id: string; domain: string; status: string } | null;
-  /** Returned by the single-campaign read: why this campaign will not schedule yet. */
+  tracking_domain?: {
+    id: string;
+    domain: string;
+    status: string;
+    /** True while the domain keeps failing its DNS check. */
+    check_failed?: boolean;
+  } | null;
+  /**
+   * Returned by the single-campaign read: why this campaign will not schedule
+   * yet. The API sends plain strings such as `test_send`, not objects.
+   */
   blocked?: Array<{ code: string; message: string }>;
   require_approval?: boolean;
   approval_status?: EmailCampaignApprovalStatus;
@@ -2849,10 +5664,26 @@ export interface EmailCampaign extends SkipDaysField {
   completed_at?: string | null;
   created_at?: string;
   updated_at?: string;
+  /** The segment the campaign sends to, when one of `list_ids` is a segment; otherwise null. */
+  segment_id?: string | null;
+  /** Who approved the campaign; null until `approval_status` is `approved`. */
+  approved_by?: ApprovedBy | null;
+  /** Returned by `scheduleEmailCampaign`: things to look at that did not stop the schedule. */
+  warnings?: EmailCampaignScheduleWarning[];
   [key: string]: unknown;
 }
 
+export interface EmailCampaignScheduleWarning {
+  /** Stable code. `test_send_missing`: there is no test send of the current content. */
+  code: string;
+  /** What is wrong. */
+  message: string;
+  /** What to do about it. */
+  fix: string;
+}
+
 export interface ListEmailCampaignsQuery extends EmailPageQuery {
+  organization_id?: string;
   status?: EmailCampaignStatus;
   search?: string;
 }
@@ -2904,11 +5735,68 @@ export interface EmailSequenceStep {
   template_id?: string | null;
   subject?: string | null;
   preheader?: string | null;
+  /** The email's campaign name. */
+  name?: string;
+  /** The email's own campaign status. */
+  status?: string;
+  /** When the email is scheduled to start. */
+  scheduled_at?: string | null;
+  /** When the email was last test sent. */
+  last_tested_at?: string | null;
+  /**
+   * When the email's content or audience last changed. A test send older than this is
+   * out of date.
+   */
+  content_updated_at?: string;
+  /** The email's own approval status. */
+  approval_status?: "not_required" | "pending" | "approved";
+  /** People in the email's audience. */
+  audience_count?: number;
+  /** People waiting to be sent the email. */
+  queued_count?: number;
+  /** Emails sent. */
+  sent_count?: number;
+  /** Emails delivered. */
+  delivered_count?: number;
+  /** Emails opened (approximate). */
+  opened_count?: number;
+  /** Emails with a tracked link clicked. */
+  clicked_count?: number;
+  /** Emails that bounced. */
+  bounced_count?: number;
+  /** Emails replied to. */
+  replied_count?: number;
+  /** People who unsubscribed from the email. */
+  unsubscribed_count?: number;
+  /** People whose follow-ups ended after this email. */
+  exited_count?: number;
+  /** Dollars charged for the email so far, as a decimal string. */
+  actual_cost?: string;
   [key: string]: unknown;
 }
 
 /** The sequence a campaign belongs to; returned by `getEmailCampaign` only, `null` for a broadcast with no follow-ups. */
 export interface EmailCampaignSequence {
+  /** The sequence's id: the first email's campaign id. */
+  id?: string;
+  /** This campaign's own place in the sequence. */
+  position?: number;
+  /** A reply ends that person's follow-ups. */
+  stop_on_reply?: boolean;
+  /** A click on a tracked link ends that person's follow-ups. */
+  stop_on_click?: boolean;
+  /** Follow-ups are sent as replies in the first email's thread. */
+  thread_replies?: boolean;
+  /**
+   * True when the first email has a trigger, so each person moves through the steps on
+   * their own clock.
+   */
+  triggered?: boolean;
+  /**
+   * People still in the sequence: for a broadcast, those the first email was delivered
+   * to who have not left since; for a triggered campaign, those queued for a follow-up.
+   */
+  remaining?: number;
   steps: EmailSequenceStep[];
   [key: string]: unknown;
 }
@@ -2979,6 +5867,8 @@ export interface CreateEmailCampaignRequest extends SendTagFields, SkipDaysField
   timezone?: ScheduleTimezone;
   /** Triggered campaigns only (400 otherwise): "HH:MM", required with a `next_day` trigger start. */
   sequence_send_time?: string;
+  /** A segment to send to, beside `list_ids` and `tag_ids`. It counts as a list. Not accepted with a `trigger`. */
+  segment_id?: string;
 }
 
 export interface TestEmailCampaignResult {
@@ -2999,10 +5889,72 @@ export interface ResumeEmailCampaignInput {
   resume_at?: string | null;
 }
 
+export interface EmailCampaignStatsTiles {
+  /** People in the audience. */
+  audience?: number;
+  /** People waiting to be sent to. */
+  queued?: number;
+  /** Emails sent. */
+  sent?: number;
+  /** Emails delivered. */
+  delivered?: number;
+  /** Emails that bounced. */
+  bounced?: number;
+  /** Spam complaints. */
+  complained?: number;
+  /** People who unsubscribed. */
+  unsubscribed?: number;
+  /** Emails replied to. */
+  replied?: number;
+  /** Emails opened (approximate). */
+  opened?: number;
+  /** Emails with a tracked link clicked. */
+  clicked?: number;
+  /** Emails that could not be sent. */
+  failed?: number;
+  /** People skipped because they are suppressed or opted out. */
+  suppressed?: number;
+  /** Emails the recipient's provider asked to try again later. */
+  deferred?: number;
+  /** People held by the organization's frequency cap. */
+  heldFrequencyCap?: number;
+  /** Test emails sent. */
+  testSent?: number;
+  /** Test emails delivered. */
+  testDelivered?: number;
+  /** delivered / sent, from 0 to 1. Every rate is null while its denominator is 0. */
+  deliveryRate?: number | null;
+  /** bounced / sent. */
+  bounceRate?: number | null;
+  /** complained / sends to providers that report complaints. */
+  complaintRate?: number | null;
+  /** unsubscribed / delivered. */
+  unsubscribeRate?: number | null;
+  /** replied / delivered. */
+  replyRate?: number | null;
+  /** opened / delivered. */
+  openRate?: number | null;
+  /** clicked / delivered. */
+  clickRate?: number | null;
+  /** clicked / opened. */
+  clickToOpenRate?: number | null;
+  /** Always true: some mail apps load the tracking pixel without a person opening the email. */
+  opensApproximate?: boolean;
+  /** Dollars per email, once the campaign has a price. */
+  unitPrice?: number | null;
+  /** Dollars estimated when the campaign was submitted. */
+  estimatedCost?: number | null;
+  /** Dollars charged so far. */
+  actualCost?: number;
+  /** Dollars charged per 1,000 emails sent. */
+  costPerThousandSent?: number | null;
+  [key: string]: unknown;
+}
+
 export interface EmailCampaignStats {
   campaign_id: string;
   status: string;
-  tiles?: Record<string, unknown>;
+  tiles?: EmailCampaignStatsTiles;
   links?: Array<{
     id: string;
     url: string;
@@ -3030,6 +5982,7 @@ export interface EmailCampaignTagStats {
 }
 
 export interface DeletedResult {
+  id?: string;
   deleted?: boolean;
   [key: string]: unknown;
 }
@@ -3061,14 +6014,20 @@ export interface EmailTemplate {
   [key: string]: unknown;
 }
 
+export interface EmailTemplateLintFinding {
+  code?: string;
+  message?: string;
+  [key: string]: unknown;
+}
+
 /**
  * Deliverability and compliance findings for the saved HTML, in the same shape
  * the dashboard renders. Typed loosely because the rule set grows without a
  * version bump; read `errors` and `warnings` and show the rest verbatim.
  */
 export interface EmailTemplateLint {
-  errors?: unknown[];
-  warnings?: unknown[];
+  errors?: EmailTemplateLintFinding[];
+  warnings?: EmailTemplateLintFinding[];
   [key: string]: unknown;
 }
 
@@ -3082,6 +6041,7 @@ export interface EmailTemplateWithLint extends EmailTemplate {
 }
 
 export interface ListEmailTemplatesQuery extends EmailPageQuery {
+  organization_id?: string;
   /** Case-insensitive substring match, 1-255 characters. */
   search?: string;
 }
@@ -3114,6 +6074,322 @@ export type EmailTemplateDraftStatus =
  */
 export type EmailTemplateDraftErrorCode =
   "EMAIL_DRAFT_INVALID" | "EMAIL_DRAFT_MODEL_ERROR" | "INSUFFICIENT_BALANCE";
+
+export interface CreateEmailDomainRequest {
+  /** The domain, without `https://` or a path. */
+  domain: string;
+  /** The sub-organization the domain is for. Defaults to your key's own organization. */
+  organization_id?: string;
+}
+
+export interface CreateEmailSenderRequest {
+  /** The email domain to send from. It does not have to be verified yet. */
+  email_domain_id: string;
+  /** The part of the From address before the `@`. It cannot be changed later. */
+  from_local_part: string;
+  /** The name recipients see. */
+  from_name: string;
+  /** Where replies go. */
+  reply_to: string;
+  /**
+   * Postal address shown in the footer of every message. Needed before the sender can be
+   * active.
+   */
+  physical_address?: string | null;
+  /**
+   * Paid-for-by disclaimer text. Needed before the sender can be active, unless
+   * `disclaimer_required` is `false`.
+   */
+  disclaimer?: string | null;
+  /**
+   * Whether this sender's mail needs a paid-for-by disclaimer. When omitted on create it
+   * is `true` if the organization has a verified Campaign Verify record.
+   */
+  disclaimer_required?: boolean;
+  /**
+   * Whether a candidate or their committee authorized this sender's mail. Null when not
+   * answered.
+   */
+  authorized_by_candidate?: boolean | null;
+  /** The sub-organization the sender is for. Defaults to your key's own organization. */
+  organization_id?: string;
+}
+
+/** Send only the fields to change. `status` is sent on its own. */
+export interface UpdateEmailSenderRequest {
+  /** The name recipients see. */
+  from_name?: string;
+  /** Where replies go. */
+  reply_to?: string;
+  /**
+   * Postal address shown in the footer of every message. Needed before the sender can be
+   * active.
+   */
+  physical_address?: string | null;
+  /**
+   * Paid-for-by disclaimer text. Needed before the sender can be active, unless
+   * `disclaimer_required` is `false`.
+   */
+  disclaimer?: string | null;
+  /**
+   * Whether this sender's mail needs a paid-for-by disclaimer. When omitted on create it
+   * is `true` if the organization has a verified Campaign Verify record.
+   */
+  disclaimer_required?: boolean;
+  /**
+   * Whether a candidate or their committee authorized this sender's mail. Null when not
+   * answered.
+   */
+  authorized_by_candidate?: boolean | null;
+  /** Turn the sender on or off. Sent without any other field. */
+  status?: "active" | "paused";
+}
+
+export type UpdateEmailSequenceStepRequest = CreateEmailSequenceStepRequest & {
+  /** Keeps and updates that step; a step without one is added. */
+  id?: string;
+};
+
+/** Send only the fields to change. A change to the message, sender or audience needs a new test send. */
+export interface UpdateEmailCampaignRequest
+  extends Partial<Omit<CreateEmailCampaignRequest, "sequence" | "source_code" | "preheader" | "segment_id">> {
+  preheader?: string | null;
+  source_code?: string | null;
+  /** The segment to send to, in place of the current one. Null removes it. */
+  segment_id?: string | null;
+  /**
+   * The follow-ups, replacing the whole list: a step left out is deleted, and
+   * null removes every follow-up. Accepted on the first email only.
+   */
+  sequence?: (Omit<CreateEmailSequenceRequest, "steps"> & { steps: UpdateEmailSequenceStepRequest[] }) | null;
+}
+
+/** The latest outcome. `not_sent`: in the audience, never sent an email. */
+export type EmailRecipientStatus =
+  | "queued"
+  | "sent"
+  | "deferred"
+  | "delivered"
+  | "bounced"
+  | "complained"
+  | "rejected"
+  | "failed"
+  | "suppressed"
+  | "not_sent";
+
+export interface EmailCampaignRecipient {
+  /** The email's ID; null when `status` is `not_sent`. */
+  id: string | null;
+  /** The recipient's address. */
+  email: string;
+  status: EmailRecipientStatus;
+  /** Why the person was not sent to. Null unless `status` is `not_sent`. */
+  not_sent_reason: string | null;
+  /** `Permanent`, `Transient` or `Undetermined`; null unless it bounced. */
+  bounce_type: string | null;
+  /** The kind of bounce, such as `General`; null unless it bounced. */
+  bounce_subtype: string | null;
+  /** When it was sent. */
+  sent_at: string | null;
+  /** When it was delivered. */
+  delivered_at: string | null;
+  /** When it was first opened (approximate). */
+  opened_at: string | null;
+  /** When a tracked link was first clicked. */
+  first_clicked_at: string | null;
+  /** When the recipient replied. */
+  replied_at: string | null;
+  /** When the recipient unsubscribed. */
+  unsubscribed_at: string | null;
+  [key: string]: unknown;
+}
+
+export interface ListEmailCampaignRecipientsQuery extends CursorQuery {
+  /** A cursor belongs to the status it was read with. */
+  status?: EmailRecipientStatus;
+}
+
+export interface EmailTestSendResult {
+  /** The campaign or template tested. */
+  id: string;
+  /** Addresses the test went to; on a sequence, once for each email. */
+  sent: string[];
+  failed: Array<{
+    email: string;
+    /**
+     * Always `not_accepted`: the email was refused. Check the address and your sending
+     * domain.
+     */
+    reason: "not_accepted";
+  }>;
+  skipped: Array<{
+    email: string;
+    /** Always `suppressed`. */
+    reason: "suppressed";
+  }>;
+  /** Dollars charged. */
+  cost: number;
+  [key: string]: unknown;
+}
+
+export interface EmailCampaignTestSendResult extends EmailTestSendResult {
+  /** The campaign's status after the test. */
+  status: string;
+  /** When the campaign was last tested. */
+  last_tested_at: string | null;
+}
+
+export interface TestEmailCampaignRequest {
+  /** 1 to 5 addresses. */
+  to: string[];
+}
+
+export interface TestEmailTemplateRequest {
+  /** 1 to 5 addresses. */
+  to: string[];
+  /** The sender to send from. */
+  sender_identity_id: string;
+}
+
+/**
+ * Test and seed sends are left out of every figure except `test_sent` and
+ * `test_delivered`. Rates are fractions from 0 to 1, null when there is nothing to
+ * divide by.
+ */
+export interface EmailCampaignReportTotals {
+  /** People in the audience. */
+  audience: number;
+  /** Waiting to be sent. */
+  queued: number;
+  /** Emails sent. */
+  sent: number;
+  /** Emails accepted by the recipient's mail server. */
+  delivered: number;
+  /** Emails that bounced. */
+  bounced: number;
+  /** Recipients who marked it as spam. Gmail does not report these. */
+  complained: number;
+  /** Recipients who unsubscribed. */
+  unsubscribed: number;
+  /** Recipients who replied. */
+  replied: number;
+  /** Emails opened (approximate). */
+  opened: number;
+  /** Emails with a tracked link clicked. */
+  clicked: number;
+  /** Emails that could not be sent. */
+  failed: number;
+  /** Addresses skipped because they are suppressed. */
+  suppressed: number;
+  /** Emails delayed by the recipient's mail server. */
+  deferred: number;
+  /** People skipped by the frequency cap. */
+  held_frequency_cap: number;
+  /** Test sends. */
+  test_sent: number;
+  /** Test sends delivered. */
+  test_delivered: number;
+  /** `delivered` over `sent`. */
+  delivery_rate: number | null;
+  /** `bounced` over `sent`. */
+  bounce_rate: number | null;
+  /** `complained` over emails sent to providers that report complaints. */
+  complaint_rate: number | null;
+  /** `unsubscribed` over `delivered`. */
+  unsubscribe_rate: number | null;
+  /** `replied` over `delivered`. */
+  reply_rate: number | null;
+  /** `opened` over `delivered` (approximate). */
+  open_rate: number | null;
+  /** `clicked` over `delivered`. */
+  click_rate: number | null;
+  /** `clicked` over `opened`. */
+  click_to_open_rate: number | null;
+  /** Always true: mail apps that preload images are counted as opens. */
+  opens_approximate: boolean;
+  /** Dollars per email. */
+  unit_price: number | null;
+  /** Dollars estimated when the campaign was checked. */
+  estimated_cost: number | null;
+  /** Dollars charged so far. */
+  actual_cost: number;
+  /** Dollars per thousand emails sent. */
+  cost_per_thousand_sent: number | null;
+  [key: string]: unknown;
+}
+
+export interface EmailCampaignReport {
+  /** Campaign ID. */
+  campaign_id: string;
+  /** The campaign's status. */
+  status: string;
+  /** When it started sending. */
+  started_at: string | null;
+  /** When it finished. */
+  completed_at: string | null;
+  totals: EmailCampaignReportTotals;
+  /** Each tracked link. Only with `sections=links`. */
+  links?: Array<{
+    /** Link ID. */
+    id: string;
+    /** Destination. */
+    url: string;
+    /** The link's text. */
+    label: string | null;
+    is_donation_link: boolean;
+    /** Every click. */
+    clicks: number;
+    /** Recipients who clicked. */
+    unique_clicks: number;
+  }>;
+  /** Bounces by type, largest first. Only with `sections=bounces`. */
+  bounces?: Array<{
+    /** `Permanent`, `Transient` or `Undetermined`. */
+    type: string | null;
+    /** The kind of bounce, such as `General` or `MailboxFull`. */
+    subtype: string | null;
+    /** Emails. */
+    count: number;
+  }>;
+  /**
+   * Mailbox providers with at least one spam complaint. Gmail does not report
+   * complaints, so it is never listed. Only with `sections=complaints`.
+   */
+  complaints?: Array<{
+    /** The mailbox provider. */
+    provider: string | null;
+    /** Recipients who complained. */
+    complaints: number;
+    /** Emails to that provider. */
+    recipients: number;
+    /** `complaints` over `recipients`. */
+    rate: number | null;
+  }>;
+  /** Emails by the hour they were sent, oldest first. Only with `sections=timeline`. */
+  timeline?: Array<{
+    /** Start of the hour, UTC. */
+    hour: string;
+    /** Emails sent in the hour. */
+    sent: number;
+    /** Of those, delivered. */
+    delivered: number;
+    /** Of those, opened (approximate). */
+    opened: number;
+    /** Of those, clicked. */
+    clicked: number;
+  }>;
+  [key: string]: unknown;
+}
+
+export interface GetEmailCampaignReportQuery {
+  /** Comma-separated: `links`, `bounces`, `complaints`, `timeline`. Without it, only `totals`. */
+  sections?: string;
+}
+
+/** Send only the fields to change; `content` replaces the whole stored body. */
+export interface UpdateEmailTemplateRequest extends Partial<Omit<CreateEmailTemplateRequest, "description">> {
+  description?: string | null;
+}
 
 // ---------------------------------------------------------------------------
 // A/B tests
@@ -3190,8 +6466,64 @@ export interface ProjectAiFields {
 // ---------------------------------------------------------------------------
 
 export interface GetProjectReportQuery {
-  /** Comma-separated: `insights`, `variants`. Defaults to both. */
+  /** Comma-separated: `insights`, `variants`, `links`, `timeline`. Defaults to `insights,variants`. */
   sections?: string;
+}
+
+/** Clicks on the project's tracked links. Only with `sections=links`. */
+export interface ProjectReportLinks {
+  /** Clicks on tracked links. */
+  total_clicks: number;
+  /** Different devices that clicked. */
+  unique_clicks: number;
+  /** `total_clicks` less `unique_clicks`. */
+  repeat_clicks: number;
+  /** `unique_clicks` as a percent of messages sent, 0 to 100. */
+  click_through_rate: number;
+  /** Messages whose link was shared. */
+  share_count: number;
+  /** `share_count` as a percent of messages sent, 0 to 100. */
+  share_rate: number;
+  /** The five most clicked destinations. */
+  destinations: Array<{
+    /** Where the link goes. */
+    destination_url: string;
+    /** Clicks. */
+    total_clicks: number;
+    /** First clicks. */
+    unique_clicks: number;
+  }>;
+  /** Clicks by day, oldest first. */
+  timeline: Array<{
+    /** Start of the day, UTC. */
+    day: string;
+    /** Clicks that day. */
+    clicks: number;
+    /**
+     * Different devices that clicked that day. Do not add these up: one device can click
+     * on two days.
+     */
+    unique_clicks: number;
+  }>;
+  /**
+   * True once the project is over 180 days old: `destinations` and `timeline` are then
+   * empty because the click records were archived.
+   */
+  details_archived: boolean;
+  [key: string]: unknown;
+}
+
+export interface ProjectReportHour {
+  /** Start of the hour, UTC. */
+  hour: string;
+  /** Messages sent in the hour, failed ones included. */
+  sent: number;
+  /** Of those, delivered. */
+  delivered: number;
+  /** Of those, failed. */
+  failed: number;
+  /** Replies received in the hour. */
+  replies: number;
 }
 
 export interface ProjectReport {
@@ -3200,6 +6532,10 @@ export interface ProjectReport {
   insights?: ProjectReplyTopics & { pending: number };
   /** Null when the project has one message. */
   variants?: ProjectVariantStats[] | null;
+  /** Clicks on tracked links. Only with `sections` naming `links`. */
+  links?: ProjectReportLinks;
+  /** Messages by the hour, oldest first; null once the project is over 180 days old. Only with `sections` naming `timeline`. */
+  timeline?: ProjectReportHour[] | null;
   [key: string]: unknown;
 }
 
@@ -3321,13 +6657,33 @@ export interface BroadcastGenerationRequest {
   organization_id?: string;
 }
 
+export interface EmailTemplateGenerationRequest {
+  kind: 'email_template';
+  /** What the email is for and what it should say, 10 to 4,000 characters. */
+  brief: string;
+  /** Six-digit hex colors; leave out for a neutral design. */
+  brand_colors?: {
+    primary?: string;
+    secondary?: string;
+    /** Buttons and links. */
+    accent?: string;
+  };
+  /** An email to revise, at most 48 KB; `brief` then says what to change. */
+  source_html?: string;
+  /** Who pays, and whose email this is. Defaults to the key's organization. */
+  organization_id?: string;
+}
+
 export interface ReportSummaryGenerationRequest {
   kind: 'report_summary';
   /** A project that has sent. */
   project_id: string;
 }
 
-export type CreateGenerationRequest = BroadcastGenerationRequest | ReportSummaryGenerationRequest;
+export type CreateGenerationRequest =
+  | BroadcastGenerationRequest
+  | EmailTemplateGenerationRequest
+  | ReportSummaryGenerationRequest;
 
 export interface BroadcastGenerationResult {
   kind: 'broadcast';
@@ -3338,16 +6694,28 @@ export interface BroadcastGenerationResult {
   }>;
 }
 
+export interface EmailTemplateGenerationResult {
+  kind: 'email_template';
+  subject: string;
+  /** The preview text beside the subject in the inbox. */
+  preheader: string | null;
+  /** A full HTML document; send it as `content.html` to `createEmailTemplate`. */
+  html: string;
+}
+
 export interface ReportSummaryGenerationResult {
   kind: 'report_summary';
   summary: string;
   generated_at: string;
 }
 
-export type GenerationResult = BroadcastGenerationResult | ReportSummaryGenerationResult;
+export type GenerationResult =
+  | BroadcastGenerationResult
+  | EmailTemplateGenerationResult
+  | ReportSummaryGenerationResult;
 
 // ---------------------------------------------------------------------------
-// Status webhooks (opt-in per endpoint). Ids and statuses only, never text.
+// Status webhooks (opt-in per endpoint). Never message text.
 // ---------------------------------------------------------------------------
 
 /** The JSON body of a webhook delivery. Verify its signature before parsing. */
@@ -3392,4 +6760,48 @@ export type DraftStatusChangedEvent = WebhookEvent<'draft.status_changed', Draft
 export type ConversationStatusChangedEvent = WebhookEvent<
   'conversation.status_changed',
   ConversationStatusChangedPayload
+>;
+
+/** The object `getBrand` returns. */
+export interface BrandStatusChangedPayload {
+  brand: BrandDetail;
+}
+
+/** The object `getCampaign` returns. Check `sendable` before you send: it can turn true later without another event. */
+export interface CampaignStatusChangedPayload {
+  campaign: Campaign;
+}
+
+/** The object `getCampaignVerifyRequest` returns, without `tokens`. */
+export interface CampaignVerifyRequestStatusChangedPayload {
+  campaign_verify_request: Omit<CampaignVerifyRequest, "tokens">;
+}
+
+/** The object `getTollFreeVerification` returns. */
+export interface TollFreeVerificationStatusChangedPayload {
+  toll_free_verification: TollFreeVerificationDetail;
+}
+
+/**
+ * The export as it now stands. `download_url` and `download_url_expires_at` are
+ * always null here: call `getExport` for a link. `contact` is null.
+ */
+export interface ExportStatusChangedPayload {
+  export: Export;
+}
+
+export type ExportStatusChangedEvent = WebhookEvent<'export.status_changed', ExportStatusChangedPayload>;
+
+export type BrandStatusChangedEvent = WebhookEvent<'brand.status_changed', BrandStatusChangedPayload>;
+
+export type CampaignStatusChangedEvent = WebhookEvent<'campaign.status_changed', CampaignStatusChangedPayload>;
+
+export type CampaignVerifyRequestStatusChangedEvent = WebhookEvent<
+  'campaign_verify_request.status_changed',
+  CampaignVerifyRequestStatusChangedPayload
+>;
+
+export type TollFreeVerificationStatusChangedEvent = WebhookEvent<
+  'toll_free_verification.status_changed',
+  TollFreeVerificationStatusChangedPayload
 >;
