@@ -1186,6 +1186,10 @@ async function projectsCommand(
       for (const skipped of result.data?.opted_out ?? []) {
         io.out(`Not sent to ${skipped.phone}: ${skipped.message}`);
       }
+      for (const missed of result.data?.not_queued ?? []) {
+        const which = missed.variant ? ` (variant ${missed.variant})` : '';
+        io.out(`Not sent to ${missed.phone}${which}: ${missed.message}`);
+      }
       return 0;
     }
 

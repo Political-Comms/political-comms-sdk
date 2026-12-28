@@ -116,6 +116,15 @@ function recoveryHint(err: PoliticalCommsError): string {
   if (err.code === 'ORGANIZATION_SUSPENDED') {
     return 'The organization is suspended, so nothing was bought, registered or submitted. A human must contact support.';
   }
+  if (err.code === 'ORGANIZATION_PAUSED') {
+    return 'New purchases and registrations are paused for this organization or one above it, so nothing was bought, registered or submitted. Renewals and adding funds still work. A human must contact support before retrying.';
+  }
+  if (err.code === 'SEND_ENQUEUE_FAILED') {
+    return 'A message could not be queued. That message was not sent or charged, so it is safe to retry. A test answers this only when no message was sent.';
+  }
+  if (err.code === 'VETTING_ORDER_UNCONFIRMED') {
+    return 'The registry did not confirm the vetting order, so its fee is held, not lost. Do not retry at once: wait 10 minutes, then order again; that finds the vetting the fee paid for, or returns the fee first.';
+  }
   if (err.statusCode === 403) {
     return 'The API key does not have access to this resource or organization.';
   }

@@ -332,6 +332,9 @@ describe('commands', () => {
           project_id: 'proj_1',
           test_messages: [{ sent_to: '+1555****100' }],
           opted_out: [{ phone: '+1555****101', message: 'This number has opted out.' }],
+          not_queued: [
+            { phone: '+1555****102', variant: 'B', reason: 'INSUFFICIENT_BALANCE', message: 'Add funds.' },
+          ],
         }),
       ),
     });
@@ -343,6 +346,7 @@ describe('commands', () => {
     expect(code).toBe(0);
     expect(out.join('\n')).toContain('Queued 1 test message(s)');
     expect(out.join('\n')).toContain('Not sent to +1555****101: This number has opted out.');
+    expect(out.join('\n')).toContain('Not sent to +1555****102 (variant B): Add funds.');
   });
 
   it('projects test maps --set flags to merge_values on every --phone contact', async () => {

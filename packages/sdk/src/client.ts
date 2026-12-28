@@ -1742,6 +1742,8 @@ export class PoliticalCommsClient {
    * project's lists for that contact; its tags render from the supplied values instead.
    * Opted-out numbers are not sent or charged and are listed in `opted_out`. Throws a
    * 409 `CONTACT_OPTED_OUT` when every number in the request has opted out.
+   * Messages that could not be queued, or that the balance does not cover, are listed
+   * in `not_queued`; the call throws 402 or 503 only when no message was sent.
    */
   testProject(
     id: string,

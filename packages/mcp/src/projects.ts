@@ -664,7 +664,9 @@ export const PROJECTS_RESOURCES: Resource[] = [
           'test phone numbers that never reach a phone and return a fixed outcome. An A/B test sends, and ' +
           'charges, one message per variant to each number. A number that has ' +
           'opted out is not sent or charged and is listed in `opted_out`; tell the user which were ' +
-          'skipped. A 409 CONTACT_OPTED_OUT means every number has opted out and nothing was sent.',
+          'skipped. A 409 CONTACT_OPTED_OUT means every number has opted out and nothing was sent. ' +
+          'Messages not queued, or not covered by the balance, are not charged and are listed in ' +
+          '`not_queued` with a `reason`; tell the user which were not sent.',
         input: {
           id: idParam,
           phones: {

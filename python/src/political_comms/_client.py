@@ -2772,6 +2772,11 @@ class PoliticalCommsClient:
         Numbers that have opted out are not sent or charged and are listed in
         ``data["opted_out"]`` as ``{"phone": masked, "message": why}``. Raises a 409
         ``CONTACT_OPTED_OUT`` when every number in the request has opted out.
+
+        Messages that could not be queued, or that the balance does not cover,
+        are not charged and are listed in ``data["not_queued"]`` as
+        ``{"phone", "reason", "message"}`` (plus ``variant`` on an A/B test).
+        The call raises 402 or 503 only when no message was sent.
         """
         return self._request(
             "POST",

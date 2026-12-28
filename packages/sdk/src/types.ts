@@ -4291,6 +4291,20 @@ export interface TestProjectResult {
     /** Why the number was refused, and whether texting START undoes it. */
     message: string;
   }>;
+  /**
+   * Messages that were not sent or charged. Empty when there are none. When no
+   * message was sent the request fails with 402 or 503 instead.
+   */
+  not_queued?: Array<{
+    /** Masked recipient number, e.g. +1555****102. */
+    phone: string;
+    /** `SEND_ENQUEUE_FAILED`: send the test again. `INSUFFICIENT_BALANCE`: add funds first. */
+    reason: 'SEND_ENQUEUE_FAILED' | 'INSUFFICIENT_BALANCE';
+    /** What happened and what to do next. */
+    message: string;
+    /** A/B test only, when the number got its other variants: the one it did not get. */
+    variant?: string;
+  }>;
   [key: string]: unknown;
 }
 

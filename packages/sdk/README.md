@@ -98,7 +98,7 @@ await client.scheduleProject(projectId, {
 });
 ```
 
-A test does not send to or charge for a number that has opted out: the response lists it in `opted_out`, and a 409 `CONTACT_OPTED_OUT` means every number in the request has opted out.
+A test does not send to or charge for a number that has opted out: the response lists it in `opted_out`, and a 409 `CONTACT_OPTED_OUT` means every number in the request has opted out. Messages that could not be queued, or that the balance does not cover, are not charged and are listed in `not_queued` with a `reason`.
 
 A test, or any send, can also target a test phone number such as `+12025550101` (any number ending 555-0100 through 555-0199) to get a fixed delivered or failed outcome without texting a real phone. See [Test phone numbers](https://docs.politicalcomms.com/api-reference/testing).
 
