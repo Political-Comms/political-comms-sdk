@@ -239,8 +239,15 @@ export const ACCOUNT_RESOURCES: Resource[] = [
         run: (client, args) =>
           client.addFunds({ amount: Number(args.amount) }, { idempotencyKey: s(args, 'idempotency_key') }),
       },
+      card_link: {
+        summary: 'Get a link where a person types a card, when none is saved. Card numbers never go through here.',
+        details:
+          'Give the url to the person who should pay; do not open it yourself. It works for 30 minutes and ends ' +
+          'once a card is saved; read_billing view balance then lists it in payment_methods. A link never replaces an existing default card. 10 links an hour.',
+        run: (client) => client.createCardLink(),
+      },
       auto_recharge: {
-        summary: 'Turn auto-recharge on or off, or change its amounts.',
+        summary: 'Turn auto-recharge on or off, or change its amounts. A key with a daily add-funds limit can only turn it off (403 otherwise).',
         charges: 'When on, charges the saved card by itself, within about a minute if already below threshold.',
         details: 'target must be at least 50 above threshold. Turning it on needs both amounts, sent now or earlier.',
         input: {

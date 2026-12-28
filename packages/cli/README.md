@@ -20,6 +20,18 @@ political-comms auth check
 
 ## Commands
 
+### No account yet
+
+Neither command needs an API key. The person at `--email` must open the link we send them.
+
+```bash
+political-comms signup start --email dana@example.org --organization-name "Example Committee" \
+  --first-name Dana --last-name Reyes --yes
+# "signup start" prints a code: give it to that person, who types it on the page the email opens
+# Lost the answer or the email? Run "signup start" again with --secret <secret> or from the same address.
+political-comms signup status <id> --secret <secret>   # the first "ready" answer prints the key, once, within 7 days
+```
+
 ```
 auth check                       Verify the API key by listing organizations
 orgs list                        List organizations visible to the key

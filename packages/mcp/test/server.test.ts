@@ -47,6 +47,9 @@ const READ_TOOLS = [
   'get_doc',
 ];
 
+// Signing up happens before there is a key, so these stand outside the resource tools.
+const SIGNUP_TOOLS = ['signup_start', 'signup_status'];
+
 const WRITE_TOOLS = [
   'write_contact_lists',
   'write_tags',
@@ -179,9 +182,9 @@ describe('political-comms MCP server tool list', () => {
     await client.close();
   });
 
-  it('lists one read and at most one write tool per resource, 54 tools or fewer', () => {
-    expect(tools.map((entry) => entry.name).sort()).toEqual([...READ_TOOLS, ...WRITE_TOOLS].sort());
-    expect(tools.length).toBeLessThanOrEqual(54);
+  it('lists one read and at most one write tool per resource, 56 tools or fewer', () => {
+    expect(tools.map((entry) => entry.name).sort()).toEqual([...READ_TOOLS, ...WRITE_TOOLS, ...SIGNUP_TOOLS].sort());
+    expect(tools.length).toBeLessThanOrEqual(56);
     const readOnly = tools.filter((entry) => entry.annotations?.readOnlyHint === true);
     expect(readOnly.map((entry) => entry.name).sort()).toEqual([...READ_TOOLS].sort());
   });
@@ -251,6 +254,15 @@ describe('political-comms MCP server tool list', () => {
         expect(lines.find((line) => line.startsWith(`- ${action}: `)), `${name} ${action}`).toMatch(/charge/i);
       }
     }
+  });
+
+  it('starts no sign-up without confirm: true, with no API key set', async () => {
+    const result = await client.callTool({
+      name: 'signup_start',
+      arguments: { email: 'dana@example.org', organization_name: 'Ex', first_name: 'Dana', last_name: 'Reyes' },
+    });
+    expect(result.isError).toBe(true);
+    expect((result.content as Array<{ text: string }>)[0]!.text).toContain('Not run: signup_start needs confirm: true.');
   });
 
   it('refuses every write without confirm: true, and says when it charges', async () => {

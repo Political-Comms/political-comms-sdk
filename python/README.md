@@ -34,6 +34,22 @@ Or pass it to the constructor:
 client = PoliticalCommsClient(api_key="pc_live_...")
 ```
 
+### No account yet
+
+An agent can open one for a person. No key is needed, and nothing works until that person confirms by email.
+
+```python
+signups = PoliticalCommsClient(keyless=True)
+started = signups.start_signup("dana@example.org", "Example Committee", "Dana", "Reyes")["data"]
+# Lost the email? Call start_signup again, passing secret=started["secret"].
+# Show the person started["user_code"]: the page the email opens asks for it.
+# Store started["id"] and started["secret"]. Then check about once a minute:
+signup = signups.get_signup(started["id"], started["secret"])["data"]
+# The first "ready" answer holds signup["api_key"], one time only, for 7 days after they confirm.
+```
+
+A 503 `AGENT_SIGNUP_DISABLED` means sign-ups through the API are turned off.
+
 ## Quickstart
 
 Verify the credential, then run the standard send workflow: create a project, send yourself a test, and schedule it.
@@ -135,6 +151,8 @@ quote = client.create_domain("example.org", purchase=True, uses={"link": "go"}) 
 # Buying: the same call with expected_total (the quoted total) and an idempotency_key of its own.
 # Also: list_domains, get_domain, verify_domain, delete_domain.
 ```
+
+With no saved card, `client.create_card_link()["data"]["url"]` is a 30-minute page where a person types one. Give it to them; card numbers never pass through the API, and it never replaces an existing default card.
 
 ## Create a survey
 

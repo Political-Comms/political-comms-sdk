@@ -22,6 +22,7 @@ import { DEFAULT_PAGE_SIZE } from './params.js';
 import { PROJECTS_RESOURCES } from './projects.js';
 import { REGISTRATION_RESOURCES } from './registration.js';
 import { s, type Args, type Mode, type Resource } from './resource.js';
+import { SIGNUP_TOOLS, SIGNUP_TOOL_NAMES, runSignup } from './signup.js';
 import { VERIFICATION_RESOURCES } from './verification.js';
 
 const SERVER_INSTRUCTIONS =
@@ -46,7 +47,8 @@ const SERVER_INSTRUCTIONS =
   'Email writes need the email entitlement on the organization and return ' +
   '403 ENTITLEMENT_REQUIRED without it; email reads are open. ' +
   'There is no inbound email or inbox surface. ' +
-  'search_docs and get_doc read the public documentation and need no API key.';
+  'search_docs and get_doc read the public documentation and need no API key. ' +
+  'With no account yet, signup_start and signup_status open one without a key; the person confirms by email.';
 
 const confirmParam = {
   type: 'boolean',
@@ -110,6 +112,9 @@ function recoveryHint(err: PoliticalCommsError): string {
       'Sending is paused for this organization or platform-wide (see scope in the error details), ' +
       'set by Political Comms. A human must confirm sending is resumed before retrying.'
     );
+  }
+  if (err.code === 'ORGANIZATION_SUSPENDED') {
+    return 'The organization is suspended, so nothing was bought, registered or submitted. A human must contact support.';
   }
   if (err.statusCode === 403) {
     return 'The API key does not have access to this resource or organization.';
@@ -321,7 +326,7 @@ async function confirmationRequest(
 
 async function start(): Promise<void> {
   const server = new Server(
-    { name: 'political-comms', version: '0.32.0' },
+    { name: 'political-comms', version: '0.33.0' },
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 
@@ -330,7 +335,7 @@ async function start(): Promise<void> {
 
   const docs = createDocsClient();
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...TOOLS, ...DOCS_TOOLS] }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...TOOLS, ...DOCS_TOOLS, ...SIGNUP_TOOLS] }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: rawArgs } = request.params;
@@ -344,6 +349,20 @@ async function start(): Promise<void> {
           : { content: [{ type: 'text', text: await docs.get(s(args, 'slug')) }] };
       } catch (cause) {
         return errorResult(cause instanceof Error ? cause.message : String(cause));
+      }
+    }
+
+    if (SIGNUP_TOOL_NAMES.has(name)) {
+      try {
+        const keyless = new PoliticalCommsClient({ apiKey: null, baseUrl: process.env.POLITICAL_COMMS_BASE_URL });
+        return textResult(await runSignup(keyless, name, args));
+      } catch (cause) {
+        if (!(cause instanceof PoliticalCommsError)) {
+          return errorResult(cause instanceof Error ? cause.message : String(cause));
+        }
+        return errorResult(
+          `Political Comms API error ${cause.code} (HTTP ${cause.statusCode}): ${cause.message}. ${errorDetails(cause)}`,
+        );
       }
     }
 

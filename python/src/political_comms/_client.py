@@ -18,6 +18,8 @@ DEFAULT_MAX_RETRIES = 4
 BACKOFF_BASE_SECONDS = 1.0
 BACKOFF_CAP_SECONDS = 60.0
 RETRYABLE_STATUS = frozenset({500, 502, 503, 504})
+# POSTs the API takes no Idempotency-Key on.
+UNKEYED_POSTS = frozenset({"/balance/card-link"})
 
 JsonDict = dict[str, Any]
 
@@ -55,9 +57,10 @@ class PoliticalCommsClient:
         max_retries: int = DEFAULT_MAX_RETRIES,
         timeout: float = 30.0,
         transport: Optional[httpx.BaseTransport] = None,
+        keyless: bool = False,
     ) -> None:
-        key = api_key or os.environ.get("POLITICAL_COMMS_API_KEY")
-        if not key:
+        key = None if keyless else api_key or os.environ.get("POLITICAL_COMMS_API_KEY")
+        if not key and not keyless:
             raise ValueError(
                 "Missing Political Comms API key. Pass api_key to PoliticalCommsClient or set "
                 "the POLITICAL_COMMS_API_KEY environment variable. Keys are created in the "
@@ -85,6 +88,58 @@ class PoliticalCommsClient:
 
     def __exit__(self, *exc_info: Any) -> None:
         self.close()
+
+    # -- sign-ups (no API key) ----------------------------------------------
+
+    def start_signup(
+        self,
+        email: str,
+        organization_name: str,
+        first_name: str,
+        last_name: str,
+        *,
+        website: Optional[str] = None,
+        agent_name: Optional[str] = None,
+        secret: Optional[str] = None,
+    ) -> JsonDict:
+        """POST /signups
+
+        Opens an account: the person at ``email`` gets a link, sets a password and accepts the
+        agreements. Nothing works until they do. Store the ``secret`` in the answer and show the
+        person ``user_code``: the page asks for it and it is not in the email. Five wrong codes
+        end the sign-up. Both are shown once. No API key is sent (build the client with ``keyless=True``) and the call is never
+        retried automatically. If the answer or the email is lost, call again before they confirm,
+        from the same IP address or with ``secret`` (the current one): new ``secret``, code and
+        link, and the old ones stop working. Without either it is a 429 the same day, then
+        ``REGISTRATION_FAILED``. ``agent_name`` may not contain the
+        platform's name.
+        ``organization_name`` takes up to 100 characters and ``agent_name`` up to 60. 503
+        ``AGENT_SIGNUP_DISABLED`` when sign-ups through the API are turned off.
+        """
+        return self._request(
+            "POST",
+            "/signups",
+            body=_compact(
+                {
+                    "email": email,
+                    "organization_name": organization_name,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "website": website,
+                    "agent_name": agent_name,
+                }
+            ),
+            anonymous={"Authorization": f"Bearer {secret}"} if secret else {},
+        )
+
+    def get_signup(self, id: str, secret: str) -> JsonDict:
+        """GET /signups/{id}
+
+        Sends the sign-up's ``secret`` in place of an API key. The first ``ready`` answer holds the
+        new key in ``api_key``, one time only: store it before anything else. Collect it within 7 days
+        of the person confirming, while they are still an owner. Poll once a minute or slower.
+        """
+        return self._request("GET", f"/signups/{id}", anonymous={"Authorization": f"Bearer {secret}"})
 
     # -- organizations and hierarchy ----------------------------------------
 
@@ -117,7 +172,7 @@ class PoliticalCommsClient:
     ) -> JsonDict:
         """POST /organizations
 
-        Creates a sub-organization. Free. It starts active with an empty balance; agreements,
+        Creates a sub-organization. Free, 10 an hour per key. It starts active with an empty balance; agreements,
         business details and cards are completed in the app. Send an ``idempotency_key`` of your
         own to retry safely across processes: two organizations may share a name. 403
         ``ENTITLEMENT_REQUIRED`` without sub-organizations.
@@ -3458,6 +3513,9 @@ class PoliticalCommsClient:
 
         Turns auto-recharge on or off, or changes its amounts. Needs ``public:billing`` and
         ``public:write``.
+
+        A key with a daily add-funds limit may turn auto-recharge off; turning it on or changing
+        its amounts is a 403.
         """
         return self._request(
             "PATCH",
@@ -3477,7 +3535,11 @@ class PoliticalCommsClient:
         ``public:write``. After a timeout, a 502 ``PAYMENT_UNCONFIRMED`` or a 409
         ``IDEMPOTENCY_CONFLICT`` the card may have been charged: send the same request again,
         unchanged, with the same key; a new key could charge the card a second time. The client
-        does not retry a 5xx on this call.
+        does not retry a 5xx on this call. A 422 ``ADD_FUNDS_DAILY_CAP_REACHED`` means the key's
+        daily limit is reached and nothing was charged; it resets at 00:00 UTC. A payment whose
+        outcome is not known stays counted, and the same-key retry is never counted twice or
+        refused by the limit. Reusing an ``idempotency_key`` with a different amount is a 422
+        ``IDEMPOTENCY_MISMATCH`` and charges nothing.
         """
         if not idempotency_key:
             raise ValueError("add_funds needs an idempotency_key of your own")
@@ -3488,6 +3550,19 @@ class PoliticalCommsClient:
             idempotency_key=idempotency_key,
             retry_server_errors=False,
         )
+
+    def create_card_link(self) -> JsonDict:
+        """POST /balance/card-link
+
+        A 30-minute page where a person types a card for your key's own organization: give them
+        ``url``. Card numbers never pass through the API. Needs ``public:billing`` and
+        ``public:write``. The link ends once a card is saved; ``get_balance`` then lists it in
+        ``payment_methods``. A link never replaces a default card the organization already has.
+        It opens the card form 3 times at most (30 a day per organization). Each call makes a new
+        link; 10 an hour per key; 422 ``ADD_FUNDS_UNAVAILABLE`` when a parent
+        organization manages payments.
+        """
+        return self._request("POST", "/balance/card-link")
 
     def list_ledger_entries(
         self,
@@ -4907,6 +4982,7 @@ class PoliticalCommsClient:
         body: Optional[JsonDict] = None,
         idempotency_key: Optional[str] = None,
         retry_server_errors: bool = True,
+        anonymous: Optional[dict[str, str]] = None,
     ) -> JsonDict:
         return self._send(
             method,
@@ -4915,6 +4991,7 @@ class PoliticalCommsClient:
             body=body,
             idempotency_key=idempotency_key,
             retry_server_errors=retry_server_errors,
+            anonymous=anonymous,
         ).json()
 
     def _send(
@@ -4927,22 +5004,28 @@ class PoliticalCommsClient:
         idempotency_key: Optional[str] = None,
         accept: Optional[str] = None,
         retry_server_errors: bool = True,
+        anonymous: Optional[dict[str, str]] = None,
     ) -> httpx.Response:
         """Send with retries; return the successful response or raise PoliticalCommsError.
 
         ``retry_server_errors`` is False for the calls that reach a registry, a carrier,
         Campaign Verify or a card: the first 5xx says what to do next, a later answer can
-        hide it, and a repeated PIN request messages the contact again.
+        hide it, and a repeated PIN request messages the contact again. ``anonymous`` holds the
+        headers of a sign-up call, which has no API key.
         """
         params = {k: v for k, v in (query or {}).items() if v is not None}
-        headers: dict[str, str] = {"X-API-Key": self._api_key}
+        if anonymous is None and self._api_key is None:
+            raise ValueError("This client has no API key, so it can only start and read sign-ups.")
+        headers = dict(anonymous) if anonymous is not None else {"X-API-Key": self._api_key}
+        # The sign-up limits are hourly and daily: waiting one out would hang the caller.
+        max_retries = 0 if anonymous is not None and method == "POST" else self._max_retries
         if accept is not None:
             headers["Accept"] = accept
         content: Optional[bytes] = None
         if body is not None:
             headers["Content-Type"] = "application/json"
             content = json.dumps(body).encode("utf-8")
-        if method in ("POST", "PATCH"):
+        if anonymous is None and path not in UNKEYED_POSTS and method in ("POST", "PATCH"):
             # Generated once so retries replay the same key and the API can
             # deduplicate the write.
             headers["Idempotency-Key"] = idempotency_key or str(uuid.uuid4())
@@ -4969,7 +5052,7 @@ class PoliticalCommsClient:
             except ValueError:
                 parsed = None
 
-            if attempt < self._max_retries:
+            if attempt < max_retries:
                 if response.status_code == 429:
                     time.sleep(self._rate_limit_delay(response, attempt))
                     attempt += 1

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.33.0] - 2026-12-28
+
+### Added
+- `create_card_link`: a 30-minute link to a page where a person types a card, for an organization with none saved. Needs `public:billing`; card numbers never pass through the API.
+- `start_signup` and `get_signup`: open an account before there is an API key. Build the client with `keyless=True`. A 503 `AGENT_SIGNUP_DISABLED` means sign-ups through the API are turned off.
+- A repeat sign-up can send the current `secret` to restart from another address.
+- The answer carries `user_code`: show it to the person, who types it on the confirmation page.
+- `add_funds` can fail with 422 `ADD_FUNDS_DAILY_CAP_REACHED`: the key's daily limit, if the person set one; nothing is charged.
+- 403 `ORGANIZATION_SUSPENDED`: a key acting for a suspended sub-organization is refused on purchases, registrations and submissions; nothing is charged.
+- A key with a daily add-funds limit can turn auto-recharge off; turning it on or changing its amounts is a 403.
+
+### Changed
+- The API now caps request arrays (for example 10 `media_ids` on a project, 200 list ids, 49 toll-free `phone_number_ids`, 22 webhook `event_types`) and allows 10 sub-organization creates an hour per key; a longer array is a 400. The spec lists each maximum.
+- A parent key can read a sub-organization's email domains, senders, templates and campaigns by id.
+
 ## [0.32.0] - 2026-12-28
 
 ### Behavior change

@@ -223,6 +223,10 @@ import type {
   UpdateBalanceRequest,
   UpdateOptOutGroupRequest,
   UpdatePhoneNumberRequest,
+  Signup,
+  StartedSignup,
+  StartSignupRequest,
+  CardLink,
 } from './types';
 
 const DEFAULT_BASE_URL = 'https://api.politicalcomms.com/v1';
@@ -233,8 +237,11 @@ const BACKOFF_CAP_MS = 60_000;
 const RETRYABLE_STATUS = new Set([500, 502, 503, 504]);
 
 export interface PoliticalCommsClientOptions {
-  /** API key (pc_live_*). Defaults to the POLITICAL_COMMS_API_KEY environment variable. */
-  apiKey?: string;
+  /**
+   * API key (pc_live_*). Defaults to the POLITICAL_COMMS_API_KEY environment variable.
+   * `null` makes a client with no key, for `startSignup` and `getSignup`.
+   */
+  apiKey?: string | null;
   /** API base URL. Defaults to https://api.politicalcomms.com/v1. */
   baseUrl?: string;
   /**
@@ -248,6 +255,24 @@ export interface PoliticalCommsClientOptions {
 
 
 type QueryValue = string | number | undefined;
+
+/** POSTs the API takes no Idempotency-Key on. */
+const UNKEYED_POSTS = new Set(['/balance/card-link']);
+
+/** A sign-up call: no API key exists yet. `secret` reads a sign-up that was started. */
+interface Anonymous {
+  secret?: string;
+}
+
+function credentials(apiKey: string | null, anonymous: Anonymous | undefined): Record<string, string> {
+  if (anonymous) {
+    return anonymous.secret === undefined ? {} : { Authorization: `Bearer ${anonymous.secret}` };
+  }
+  if (apiKey === null) {
+    throw new Error('This client has no API key, so it can only start and read sign-ups.');
+  }
+  return { 'X-API-Key': apiKey };
+}
 
 /**
  * Other writes get a generated key when none is passed. Where a card or the
@@ -272,15 +297,17 @@ export class PoliticalCommsClient {
    */
   lastRateLimit: RateLimitState | null = null;
 
-  private readonly apiKey: string;
+  private readonly apiKey: string | null;
   private readonly maxRetries: number;
   private readonly fetchImpl: typeof fetch;
 
   constructor(options: PoliticalCommsClientOptions = {}) {
     const apiKey =
-      options.apiKey ??
-      (typeof process !== 'undefined' ? process.env?.POLITICAL_COMMS_API_KEY : undefined);
-    if (!apiKey) {
+      options.apiKey === null
+        ? null
+        : (options.apiKey ??
+          (typeof process !== 'undefined' ? process.env?.POLITICAL_COMMS_API_KEY : undefined));
+    if (apiKey !== null && !apiKey) {
       throw new Error(
         'Missing Political Comms API key. Pass { apiKey } to PoliticalCommsClient or set the ' +
           'POLITICAL_COMMS_API_KEY environment variable. Keys are created in the dashboard ' +
@@ -291,6 +318,38 @@ export class PoliticalCommsClient {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
+  }
+
+  // -------------------------------------------------------------------------
+  // Sign-ups (no API key)
+  // -------------------------------------------------------------------------
+
+  /**
+   * POST /signups. Opens an account: the person at `email` gets a link, sets a
+   * password and accepts the agreements. Nothing works until they do. Store the
+   * `secret` in the answer and SHOW the person `user_code`: the page asks for it
+   * and it is not in the email. Both are shown once. No API key is sent and the
+   * call is never retried automatically. If the answer or the email is lost, call
+   * again before they confirm, from the same IP address or with `options.secret`
+   * (the current secret): new `secret`, code and link, and the old ones stop
+   * working. Without either it is a 429 the same day, then `REGISTRATION_FAILED`. 503 `AGENT_SIGNUP_DISABLED` when sign-ups through the
+   * API are turned off.
+   */
+  startSignup(
+    body: StartSignupRequest,
+    options?: RequestOptions & { secret?: string },
+  ): Promise<ApiResponse<StartedSignup>> {
+    return this.request('POST', '/signups', undefined, body, options, false, { secret: options?.secret });
+  }
+
+  /**
+   * GET /signups/{id}, with the sign-up's `secret` in place of an API key. The
+   * first `ready` answer holds the new key in `api_key`, one time only: store it
+   * before anything else. Collect it within 7 days of the person confirming,
+   * while they are still an owner. Poll once a minute or slower.
+   */
+  getSignup(id: string, secret: string, options?: RequestOptions): Promise<ApiResponse<Signup>> {
+    return this.request('GET', `/signups/${encodeURIComponent(id)}`, undefined, undefined, options, true, { secret });
   }
 
   // -------------------------------------------------------------------------
@@ -312,7 +371,7 @@ export class PoliticalCommsClient {
 
   /**
    * POST /organizations. Creates a sub-organization under your own, or under one
-   * below it named by `organization_id`. Free. Two organizations may share a
+   * below it named by `organization_id`. Free, 10 an hour per key. Two organizations may share a
    * name, so pass an `idempotencyKey` when you retry across processes.
    */
   createOrganization(
@@ -2157,7 +2216,7 @@ export class PoliticalCommsClient {
   /**
    * PATCH /balance. Turns auto-recharge on or off or changes its amounts. The key
    * needs `public:billing`. A balance already below `threshold` is topped up
-   * from the saved card within about a minute.
+   * from the saved card within about a minute. A key with a daily add-funds limit may turn auto-recharge off; turning it on or changing its amounts is a 403.
    */
   updateBalance(body: UpdateBalanceRequest, options?: RequestOptions): Promise<ApiResponse<Balance>> {
     return this.request('PATCH', '/balance', undefined, body, options);
@@ -2167,11 +2226,29 @@ export class PoliticalCommsClient {
    * POST /balance/add-funds. CHARGES the default saved card. The key needs
    * `public:billing`. After a timeout, a 502 `PAYMENT_UNCONFIRMED` or a 409
    * `IDEMPOTENCY_CONFLICT`, send the same request again, unchanged, with the
-   * same `idempotencyKey`: a new key could charge the card a second time.
+   * same `idempotencyKey`: a new key could charge the card a second time. A 422
+   * `ADD_FUNDS_DAILY_CAP_REACHED` means the key's daily limit is reached and
+   * nothing was charged; it resets at 00:00 UTC. A payment whose outcome is not
+   * known stays counted, and the same-key retry is never counted twice or refused
+   * by the limit. Reusing an `idempotencyKey` with a different amount is a 422
+   * `IDEMPOTENCY_MISMATCH` and charges nothing.
    */
   addFunds(body: AddFundsRequest, options: IdempotentRequestOptions): Promise<ApiResponse<FundsPayment>> {
     requireOwnKey(options, 'Adding funds');
     return this.request('POST', '/balance/add-funds', undefined, body, options, false);
+  }
+
+  /**
+   * POST /balance/card-link. A 30-minute page where a PERSON types a card for your key's own
+   * organization: give them `url`. Card numbers never pass through the API. The key needs
+   * `public:billing`. The link ends once a card is saved; read `payment_methods` from
+   * `getBalance` to see it. A link never replaces a default card the organization already
+   * has. It opens the card form 3 times at most (30 a day per organization). Each call makes a
+   * new link; 10 an hour per key. 422 `ADD_FUNDS_UNAVAILABLE` when a parent organization
+   * manages payments.
+   */
+  createCardLink(options?: Omit<RequestOptions, 'idempotencyKey'>): Promise<ApiResponse<CardLink>> {
+    return this.request('POST', '/balance/card-link', undefined, undefined, options);
   }
 
   /** GET /ledger. Charges, payments, refunds and adjustments, newest first. */
@@ -2912,8 +2989,18 @@ export class PoliticalCommsClient {
     body?: unknown,
     options: RequestOptions = {},
     retryServerErrors = true,
+    anonymous?: Anonymous,
   ): Promise<ApiResponse<T>> {
-    const response = await this.send(method, path, query, body, options, 'application/json', retryServerErrors);
+    const response = await this.send(
+      method,
+      path,
+      query,
+      body,
+      options,
+      'application/json',
+      retryServerErrors,
+      anonymous,
+    );
     return (await response.json()) as ApiResponse<T>;
   }
 
@@ -2948,6 +3035,7 @@ export class PoliticalCommsClient {
     options: RequestOptions,
     accept: string,
     retryServerErrors = true,
+    anonymous?: Anonymous,
   ): Promise<Response> {
     const url = new URL(this.baseUrl + path);
     if (query) {
@@ -2957,11 +3045,13 @@ export class PoliticalCommsClient {
     }
 
     const headers: Record<string, string> = {
-      'X-API-Key': this.apiKey,
+      ...credentials(this.apiKey, anonymous),
       Accept: accept,
     };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (method === 'POST' || method === 'PATCH') {
+    // The sign-up limits are hourly and daily: waiting one out would hang the caller.
+    const maxRetries = anonymous && method === 'POST' ? 0 : this.maxRetries;
+    if (!anonymous && !UNKEYED_POSTS.has(path) && (method === 'POST' || method === 'PATCH')) {
       // Generated once so retries replay the same key and the API can
       // deduplicate the write.
       headers['Idempotency-Key'] = options.idempotencyKey ?? crypto.randomUUID();
@@ -2999,7 +3089,7 @@ export class PoliticalCommsClient {
         parsedBody = undefined;
       }
 
-      if (attempt < this.maxRetries) {
+      if (attempt < maxRetries) {
         if (response.status === 429) {
           await sleep(this.rateLimitDelayMs(response, attempt));
           continue;

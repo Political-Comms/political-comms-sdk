@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.33.0] - 2026-12-28
+
+### Added
+- `write_billing` `card_link`: a 30-minute link to a page where a person types a card, for an organization with none saved. Needs `public:billing`; card numbers never pass through the API.
+- `signup_start` (needs `confirm: true`) and `signup_status`: open an account with no API key. The server now has 56 tools. `signup_start` returns a code to give the person. A repeat accepts the current `secret`. Depends on `@political-comms/sdk` ^0.35.0.
+- `write_billing` `add_funds` can fail with `ADD_FUNDS_DAILY_CAP_REACHED`; nothing is charged.
+- 403 `ORGANIZATION_SUSPENDED`: a key acting for a suspended sub-organization is refused on purchases, registrations and submissions; nothing is charged.
+- A key with a daily add-funds limit can turn auto-recharge off; turning it on or changing its amounts is a 403.
+
+### Changed
+- The API now caps request arrays (for example 10 `media_ids` on a project, 200 list ids, 49 toll-free `phone_number_ids`, 22 webhook `event_types`) and allows 10 sub-organization creates an hour per key; a longer array is a 400. The spec lists each maximum.
+- A parent key can read a sub-organization's email domains, senders, templates and campaigns by id.
+
 ## [0.32.0] - 2026-12-28
 
 ### Added

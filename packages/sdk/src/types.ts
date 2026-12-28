@@ -6805,3 +6805,47 @@ export type TollFreeVerificationStatusChangedEvent = WebhookEvent<
   'toll_free_verification.status_changed',
   TollFreeVerificationStatusChangedPayload
 >;
+
+/** POST /signups. None of the names may contain a link invisible format characters or line separators. */
+export interface StartSignupRequest {
+  /** The person who will own the account. They must be able to read this inbox. */
+  email: string;
+  /** Up to 100 characters. */
+  organization_name: string;
+  first_name: string;
+  last_name: string;
+  website?: string;
+  /** Up to 60 characters. What to call the agent in the email and on the page the person opens. Not the platform's name. */
+  agent_name?: string;
+}
+
+export interface StartedSignup {
+  /** Also the id of the new organization. */
+  id: string;
+  /** Reads this sign-up. Shown once. */
+  secret: string;
+  /**
+   * `XXXX-XXXX`. Show it to the person: they type it on the page the email opens, and it is
+   * not in the email. Five wrong codes end the sign-up; start again. Shown once.
+   */
+  user_code: string;
+  status: 'pending_confirmation';
+  /** When the person's link stops working. */
+  expires_at: string;
+}
+
+export type SignupStatus = 'pending_confirmation' | 'in_review' | 'denied' | 'expired' | 'ready';
+
+export interface Signup {
+  id: string;
+  status: SignupStatus;
+  expires_at: string;
+  /** The new API key, in the first `ready` answer only. */
+  api_key: string | null;
+}
+
+export interface CardLink {
+  /** Give this to the person who should pay. They open it without signing in. */
+  url: string;
+  expires_at: string;
+}

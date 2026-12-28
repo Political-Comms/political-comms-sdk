@@ -39,6 +39,9 @@ import type {
 /** The subset of the SDK the CLI uses. Injectable for tests. */
 export type CliClient = Pick<
   PoliticalCommsClient,
+  | 'createCardLink'
+  | 'startSignup'
+  | 'getSignup'
   | 'listOrganizations'
   | 'getHierarchy'
   | 'listProjects'
@@ -545,6 +548,10 @@ const PARSE_OPTIONS = {
   'primary-color': { type: 'string' },
   'secondary-color': { type: 'string' },
   'accent-color': { type: 'string' },
+  'organization-name': { type: 'string' },
+  website: { type: 'string' },
+  'agent-name': { type: 'string' },
+  secret: { type: 'string' },
 } as const;
 
 export type Flags = {
@@ -585,7 +592,8 @@ export async function main(argv: string[], deps: CliDeps = {}): Promise<number> 
     client = deps.createClient
       ? deps.createClient(flags['api-key'])
       : new PoliticalCommsClient({
-          apiKey: flags['api-key'] ?? env.POLITICAL_COMMS_API_KEY,
+          // Signing up is how a key is obtained, so those commands run without one.
+          apiKey: positionals[0] === 'signup' ? null : (flags['api-key'] ?? env.POLITICAL_COMMS_API_KEY),
           // An empty variable means unset, not an empty address.
           baseUrl: flags['base-url'] || env.POLITICAL_COMMS_BASE_URL || undefined,
         });

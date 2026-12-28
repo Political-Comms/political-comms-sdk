@@ -34,6 +34,27 @@ Or pass it to the constructor:
 const client = new PoliticalCommsClient({ apiKey: 'pc_live_...' });
 ```
 
+### No account yet
+
+An agent can open one for a person. No key is needed, and nothing works until that person confirms by email.
+
+```ts
+const signups = new PoliticalCommsClient({ apiKey: null });
+const { data: started } = await signups.startSignup({
+  email: 'dana@example.org',
+  organization_name: 'Example Committee',
+  first_name: 'Dana',
+  last_name: 'Reyes',
+});
+// Lost the email? Call startSignup again with { secret: started.secret }.
+// Show the person started.user_code: the page the email opens asks for it.
+// Store started.id and started.secret. Then check about once a minute:
+const { data: signup } = await signups.getSignup(started.id, started.secret);
+// The first 'ready' answer holds signup.api_key, one time only, for 7 days after they confirm.
+```
+
+A 503 `AGENT_SIGNUP_DISABLED` means sign-ups through the API are turned off.
+
 ## Quickstart
 
 Verify the credential, then run the standard send workflow: create a project, send yourself a test, and schedule it.
@@ -563,6 +584,15 @@ const { data: invoices } = await client.listInvoices();
 
 `addFunds` and `updateBalance` need a key with `public:billing`. After a timeout or an unconfirmed
 payment, repeat `addFunds` with the same amount and key; a new key could charge the card again.
+
+### No saved card
+
+The API never takes a card number. Ask for a page where a person types it, and give them the link.
+
+```ts
+const { data: link } = await client.createCardLink(); // needs public:billing
+// link.url works for 30 minutes and never replaces an existing default card. getBalance() then shows the card in payment_methods.
+```
 
 ## Opt-outs
 

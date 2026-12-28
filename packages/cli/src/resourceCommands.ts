@@ -512,6 +512,40 @@ const domains: Record<string, ResourceCommand> = {
   }),
 };
 
+const signups: Record<string, ResourceCommand> = {
+  'signup start': plain({
+    yes: 'emails that person a link to open the account',
+    help:
+      'Open an account; no API key. Emails that person a link to confirm (--email, ' +
+      '--organization-name, --first-name, --last-name, [--website, --agent-name], ' +
+      '[--secret, to restart one], --yes)',
+    call: ({ client, flags }) =>
+      client.startSignup(
+        {
+          email: need(flags.email, '--email'),
+          organization_name: need(flags['organization-name'], '--organization-name'),
+          first_name: need(flags['first-name'], '--first-name'),
+          last_name: need(flags['last-name'], '--last-name'),
+          website: flags.website,
+          agent_name: flags['agent-name'],
+        },
+        { secret: flags.secret },
+      ),
+    print: (context, result) => {
+      show(context, result);
+      context.io.out(
+        `\nGive this code to the person: ${result.data.user_code}\n` +
+          'The page their email opens asks for it, and the email does not carry it.',
+      );
+    },
+  }),
+  'signup status': onId({
+    help: 'Read a sign-up; no API key (--secret). The first ready answer prints the new key, one time only',
+    call: ({ client, id, flags }) => client.getSignup(id, need(flags.secret, '--secret')),
+    print: show,
+  }),
+};
+
 const balanceAndLedger: Record<string, ResourceCommand> = {
   'balance get': plain({
     help: 'Show the balance and auto-recharge (--organization-id)',
@@ -520,8 +554,13 @@ const balanceAndLedger: Record<string, ResourceCommand> = {
   }),
   'balance update': plain({
     yes: 'changes auto-recharge, which can charge the saved card',
-    help: 'Change auto-recharge (--data-file, --yes)',
+    help: 'Change auto-recharge (--data-file, --yes). A key with a daily add-funds limit can only turn it off',
     call: ({ client, flags }) => client.updateBalance(body<UpdateBalanceRequest>(flags), ...keyOption(flags)),
+    print: show,
+  }),
+  'balance card-link': plain({
+    help: 'Get a 30-minute link where a person types a card; give it to them',
+    call: ({ client }) => client.createCardLink(),
     print: show,
   }),
   'balance add-funds': plain({
@@ -1017,6 +1056,7 @@ const billing: Record<string, ResourceCommand> = {
 
 /** Keyed by the words typed, for example `email domains create`. */
 export const RESOURCE_COMMANDS: Record<string, ResourceCommand> = {
+  ...signups,
   ...organizations,
   ...brands,
   ...campaigns,

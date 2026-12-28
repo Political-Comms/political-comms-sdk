@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from political_comms import PoliticalCommsClient
+from political_comms import PoliticalCommsClient, PoliticalCommsError
 
 
 def make_client(handler):
@@ -315,3 +315,41 @@ def test_iterator_walks_every_page(name, path, filters):
     items = list(getattr(make_client(handler), f"iter_{name}")(limit=2, **filters))
     assert items == [1, 2, 3]
     assert queries == [{**filters, "limit": "2", "cursor": c} for c in ("start", "n1")]
+
+
+def test_signups_send_no_api_key():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(202, json={"success": True, "data": {}})
+
+    client = PoliticalCommsClient(keyless=True, transport=httpx.MockTransport(handler))
+    client.start_signup("dana@example.org", "Example", "Dana", "Reyes")
+    client.get_signup("s1", "shh")
+    assert [(r.method, r.url.path) for r in seen] == [("POST", "/v1/signups"), ("GET", "/v1/signups/s1")]
+    assert all("X-API-Key" not in r.headers and "Idempotency-Key" not in r.headers for r in seen)
+    assert seen[1].headers["Authorization"] == "Bearer shh"
+    client.start_signup("dana@example.org", "Example", "Dana", "Reyes", secret="shh")
+    assert seen[2].headers["Authorization"] == "Bearer shh"
+    assert b"shh" not in seen[2].content
+    with pytest.raises(ValueError, match="no API key"):
+        client.list_organizations()
+
+
+def test_a_sign_up_limit_is_not_waited_out():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(429, json={"error": "slow down", "code": "RATE_LIMIT_EXCEEDED"})
+
+    client = PoliticalCommsClient(keyless=True, transport=httpx.MockTransport(handler))
+    with pytest.raises(PoliticalCommsError):
+        client.start_signup("dana@example.org", "Example", "Dana", "Reyes")
+    assert len(seen) == 1
+
+
+def test_create_card_link_sends_no_body():
+    seen = capture(lambda client: client.create_card_link())
+    assert (seen["method"], seen["path"], seen["body"], seen["idem"]) == ("POST", "/balance/card-link", None, None)

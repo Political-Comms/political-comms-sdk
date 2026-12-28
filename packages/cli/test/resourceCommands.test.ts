@@ -54,6 +54,23 @@ const edit = (name: string, method: string): Case => [name, ['id_1', ...file], m
 const gone = (name: string, method: string): Case => [name, ['id_1', '--yes'], method, ['id_1']];
 
 const CASES: Case[] = [
+  [
+    'signup start',
+    ['--email', 'a@example.org', '--organization-name', 'Ex', '--first-name', 'Dana', '--last-name', 'Reyes', '--yes'],
+    'startSignup',
+    [
+      {
+        email: 'a@example.org',
+        organization_name: 'Ex',
+        first_name: 'Dana',
+        last_name: 'Reyes',
+        website: undefined,
+        agent_name: undefined,
+      },
+      { secret: undefined },
+    ],
+  ],
+  ['signup status', ['id_1', '--secret', 's_1'], 'getSignup', ['id_1', 's_1']],
   read('orgs get', 'getOrganization'),
   write('orgs create', 'createOrganization'),
   edit('orgs update', 'updateOrganization'),
@@ -163,6 +180,7 @@ const CASES: Case[] = [
   read('domains verify', 'verifyDomain'),
   ['domains delete', ['id_1', '--replacement-id', 'd_2', '--yes'], 'deleteDomain', ['id_1', { replacement_id: 'd_2' }]],
   ['balance get', [], 'getBalance', [{}]],
+  ['balance card-link', [], 'createCardLink', []],
   ['balance update', [...file, '--yes'], 'updateBalance', [BODY]],
   [
     'balance add-funds',
@@ -402,5 +420,15 @@ describe('fields a --data-file passes through', () => {
     const result = await run([...name.split(' '), 'id_1', '--data-file', path]);
     expect(result.code).toBe(0);
     expect(result.calls).toEqual([[method, ['id_1', body]]]);
+  });
+});
+
+describe('signup start', () => {
+  it('tells the caller to give the person the code', async () => {
+    const argv = ['signup', 'start', '--email', 'a@example.org', '--organization-name', 'Ex'];
+    const result = await run([...argv, '--first-name', 'Dana', '--last-name', 'Reyes', '--yes'], {
+      user_code: 'K7QM-4XWD',
+    });
+    expect(result.out).toContain('Give this code to the person: K7QM-4XWD');
   });
 });

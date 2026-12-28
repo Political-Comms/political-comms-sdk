@@ -37,7 +37,7 @@ staging API); it defaults to `https://api.politicalcomms.com/v1`.
 
 ## Tools
 
-54 tools: one read tool per resource, one write tool where the resource can change, and two docs tools.
+56 tools: one read tool per resource, one write tool where the resource can change, two docs tools and two [sign-up tools](#sign-up-tools).
 
 A read tool lists. Give it an `id` to read one record, or a `view` for anything else. A list that can be long answers one page at a time (`limit`, `cursor`, and `next_cursor` in the result); without a `limit` it returns 50 rows.
 
@@ -156,6 +156,7 @@ A write tool takes a required `action`, that action's own fields, and `confirm: 
 | `write_phone_numbers` | `buy` | Buy 1 to 25 numbers. | Yes |
 | | `update` | Change the note or sharing, or put a parked number back into use. | Yes when a parked number returns |
 | `write_billing` | `add_funds` | Add money from the default saved card. Needs your own `idempotency_key`. | Yes, the card |
+| | `card_link` | Get a 30-minute link where a person types a card. | No |
 | | `auto_recharge` | Turn auto-recharge on or off, or change its amounts. | Yes, the card, when on |
 | `write_domains` | `add` | Add a domain you own. | Yes, the setup fee |
 | | `buy` | Buy a new name. Needs `expected_total` (from `read_domains` `price`) and your own `idempotency_key`. | Yes, the first year |
@@ -379,6 +380,23 @@ too. `write_generations` `email_template` drafts an email. There is no inbound e
 key. `search_docs` returns up to 5 pages with a slug and a snippet from `llms-full.txt`;
 `get_doc` returns one page as markdown from `https://docs.politicalcomms.com/<slug>.md`. Both
 always read `https://docs.politicalcomms.com`, whatever `POLITICAL_COMMS_BASE_URL` is set to.
+
+## Sign-up tools
+
+For a person with no account yet. Neither needs an API key.
+
+- `signup_start` (`email`, `organization_name`, `first_name`, `last_name`, optional `website` and
+  `agent_name`, `confirm: true`) emails the person a link. Only they can set the password and accept
+  the agreements. The answer holds an `id`, a `secret` and a `user_code`, shown once. Give the
+  person the code: the page asks for it, and it is not in the email. Calling again before they confirm, from the same
+  address or with the current `secret`, sends a new link, code and secret; the old ones stop working.
+- `signup_status` (`id`, `secret`) answers `pending_confirmation`, `in_review`, `denied`, `expired`
+  or `ready`. The first `ready` answer holds the new API key, one time only, for 7 days after they
+  confirm. Store it as
+  `POLITICAL_COMMS_API_KEY` and restart the server.
+
+503 `AGENT_SIGNUP_DISABLED` means sign-ups through the API are turned off; the person can sign up in
+the app.
 
 ## Errors
 

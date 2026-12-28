@@ -2004,3 +2004,67 @@ describe('drafts, generations, and the project report', () => {
     expect([ab, none]).toHaveLength(2);
   });
 });
+
+describe('sign-ups', () => {
+  function signupClient(status = 202) {
+    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+    const client = new PoliticalCommsClient({
+      apiKey: null,
+      fetch: (async (url: string, init: RequestInit) => {
+        seen.push({ url, headers: init.headers as Record<string, string> });
+        return new Response('{"success":true,"data":{},"code":"RATE_LIMIT_EXCEEDED"}', { status });
+      }) as typeof fetch,
+    });
+    return { client, seen };
+  }
+  const body = { email: 'dana@example.org', organization_name: 'Example', first_name: 'Dana', last_name: 'Reyes' };
+
+  it('starts one with no key and no Idempotency-Key', async () => {
+    const { client, seen } = signupClient();
+    await client.startSignup(body);
+    expect(seen[0]!.url).toBe('https://api.politicalcomms.com/v1/signups');
+    expect(seen[0]!.headers).not.toHaveProperty('X-API-Key');
+    expect(seen[0]!.headers).not.toHaveProperty('Idempotency-Key');
+  });
+
+  it('restarts one with its current secret', async () => {
+    const { client, seen } = signupClient();
+    await client.startSignup(body, { secret: 'shh' });
+    expect(seen[0]!.headers.Authorization).toBe('Bearer shh');
+  });
+
+  it('reads one with its secret', async () => {
+    const { client, seen } = signupClient(200);
+    await client.getSignup('s_1', 'shh');
+    expect(seen[0]!.headers.Authorization).toBe('Bearer shh');
+    expect(seen[0]!.headers).not.toHaveProperty('X-API-Key');
+  });
+
+  it('never waits out a sign-up limit', async () => {
+    const { client, seen } = signupClient(429);
+    await expect(client.startSignup(body)).rejects.toMatchObject({ statusCode: 429 });
+    expect(seen).toHaveLength(1);
+  });
+
+  it('refuses a keyed call on a client with no key', async () => {
+    const { client, seen } = signupClient();
+    await expect(client.listOrganizations()).rejects.toThrow('no API key');
+    expect(seen).toHaveLength(0);
+  });
+});
+
+describe('card links', () => {
+  it('sends no Idempotency-Key and no body', async () => {
+    let sent: RequestInit | undefined;
+    const client = new PoliticalCommsClient({
+      apiKey: 'pc_live_test',
+      fetch: (async (_url: string, init: RequestInit) => {
+        sent = init;
+        return new Response('{"success":true,"data":{}}', { status: 201 });
+      }) as typeof fetch,
+    });
+    await client.createCardLink();
+    expect(sent!.headers).not.toHaveProperty('Idempotency-Key');
+    expect(sent!.body).toBeUndefined();
+  });
+});
