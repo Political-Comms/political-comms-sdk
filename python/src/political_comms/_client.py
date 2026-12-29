@@ -2702,7 +2702,8 @@ class PoliticalCommsClient:
         ``"delivered"``, ``"sent"`` or ``"failed"``; ``search`` is a phone prefix
         of 3 or more digits; ``tag_id`` keeps one tag's recipients. Each row has
         ``status`` (also ``"pending"``), ``failure_reason``, ``replied``,
-        ``clicked``, ``sent_via_tag`` and ``tags``. Use
+        ``clicked``, ``sent_via_tag`` and ``tags``. With a filter, a page can
+        hold fewer rows than ``limit``, or none, while ``has_more`` is true. Use
         :meth:`add_project_recipient` to add one.
         """
         return self._request(

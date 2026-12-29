@@ -1850,7 +1850,7 @@ export class PoliticalCommsClient {
     return this.request('POST', `/projects/${encodeURIComponent(id)}/recipients`, undefined, body, options);
   }
 
-  /** GET /projects/{id}/recipients. Keyset-paginated: the page is `data.data`, with `has_more` and `next_cursor`. */
+  /** GET /projects/{id}/recipients. Keyset-paginated: the page is `data.data`, with `has_more` and `next_cursor`. With a filter, a page can hold fewer rows than `limit`, or none, while `has_more` is true. */
   listProjectRecipients(
     id: string,
     query: ListProjectRecipientsQuery = {},
