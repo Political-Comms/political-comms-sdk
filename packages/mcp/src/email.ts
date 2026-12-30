@@ -95,7 +95,7 @@ const campaignFields = {
   suppression_tag_ids: tagIdsParam('Leave out recipients carrying any of these tags'),
   template_id: text('Start from a saved template. Send this, or subject and html.'),
   subject: text('Subject line'),
-  html: text('The email body as HTML'),
+  html: text('The email body as HTML, at most 200 KB'),
   refcode: text('Your refcode for donation links'),
   append_utm: flag('Add UTM parameters to links'),
   is_repermission: flag('A re-permission email, which frequency holds do not apply to'),
@@ -127,7 +127,7 @@ const templateFields = {
     properties: {
       subject: { type: 'string', maxLength: 900 },
       preheader: { type: 'string', maxLength: 255 },
-      html: text('At most 2 MB'),
+      html: text('At most 200 KB. Link to hosted images instead of embedding them.'),
       text: text('Plain text version. Made from the HTML when omitted.'),
     },
     required: ['subject', 'html'],

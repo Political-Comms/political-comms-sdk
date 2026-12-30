@@ -2175,7 +2175,7 @@ class PoliticalCommsClient:
     ) -> JsonDict:
         """GET /projects
 
-        ``type`` filters to "broadcast" or "survey" projects.
+        ``type`` filters to "broadcast", "survey" or "triggered" projects.
         """
         return self._request(
             "GET",

@@ -696,7 +696,12 @@ class TestProjectCopy:
 class TestProjectListAndCreateOptions:
     @pytest.mark.parametrize(
         ("type", "expected"),
-        [("survey", {"type": "survey"}), ("broadcast", {"type": "broadcast"}), (None, {})],
+        [
+            ("survey", {"type": "survey"}),
+            ("broadcast", {"type": "broadcast"}),
+            ("triggered", {"type": "triggered"}),
+            (None, {}),
+        ],
     )
     def test_list_projects_type_serialization(self, type, expected):
         seen = {}

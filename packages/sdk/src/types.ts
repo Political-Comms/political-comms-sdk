@@ -5843,6 +5843,7 @@ export interface CreateEmailCampaignRequest extends SendTagFields, SkipDaysField
   template_id?: string;
   subject?: string;
   preheader?: string;
+  /** Up to 200 KB (UTF-8). */
   html?: string;
   source_code?: string;
   refcode?: string;
@@ -6068,7 +6069,7 @@ export interface CreateEmailTemplateRequest {
     subject: string;
     /** Up to 255 characters. */
     preheader?: string;
-    /** 1 character to 2 MB. */
+    /** 1 character to 200 KB (UTF-8). Link to hosted images instead of embedding them. */
     html: string;
     /** Up to 500 KB. Generated from the HTML when omitted. */
     text?: string;

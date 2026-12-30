@@ -9,6 +9,9 @@
 - `503 SEND_ENQUEUE_FAILED` on `POST /projects/{id}/test`: a message could not be queued. That message was not sent or charged, so it is safe to retry. The call answers `503` only when no message was sent; when at least one was, the answer is `202` and the others are in `data.not_queued`, each with a `reason`.
 - `502 VETTING_ORDER_UNCONFIRMED` on `POST /brands/{id}/vet`: the registry did not confirm the order, so its fee is held, not lost. Do not retry at once: wait 10 minutes, then order again; that finds the vetting the fee paid for, or returns the fee first.
 
+### Changed
+- Email HTML on templates and campaigns can be at most 200 KB; a larger body is a 400. The types say so.
+
 ## [0.35.0] - 2026-12-28
 
 ### Added
