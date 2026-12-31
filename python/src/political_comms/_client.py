@@ -298,12 +298,17 @@ class PoliticalCommsClient:
         *,
         organization_id: Optional[str] = None,
         brand_id: Optional[str] = None,
+        ended: Optional[bool] = None,
     ) -> JsonDict:
-        """GET /campaigns"""
+        """GET /campaigns
+
+        ``ended=True`` lists the campaigns that are over instead: deactivated, or expired with no
+        phone number left on them. Each then carries ``ended_at``.
+        """
         return self._request(
             "GET",
             "/campaigns",
-            query={"organization_id": organization_id, "brand_id": brand_id},
+            query={"organization_id": organization_id, "brand_id": brand_id, "ended": ended},
         )
 
     def get_campaign_throughput(self, id: str) -> JsonDict:
@@ -756,6 +761,7 @@ class PoliticalCommsClient:
         *,
         organization_id: Optional[str] = None,
         brand_id: Optional[str] = None,
+        ended: Optional[bool] = None,
         limit: Optional[int] = None,
         cursor: str = "start",
     ) -> JsonDict:
@@ -769,7 +775,7 @@ class PoliticalCommsClient:
         return self._request(
             "GET",
             "/campaigns",
-            query={"organization_id": organization_id, "brand_id": brand_id, "limit": limit, "cursor": cursor},
+            query={"organization_id": organization_id, "brand_id": brand_id, "ended": ended, "limit": limit, "cursor": cursor},
         )
 
     def iter_campaigns(
@@ -777,10 +783,11 @@ class PoliticalCommsClient:
         *,
         organization_id: Optional[str] = None,
         brand_id: Optional[str] = None,
+        ended: Optional[bool] = None,
         limit: Optional[int] = None,
     ) -> Iterator[JsonDict]:
         """Every item of :meth:`list_campaigns_page`, fetched a page at a time (``limit`` per page)."""
-        return _walk(lambda cursor: self.list_campaigns_page(organization_id=organization_id, brand_id=brand_id, limit=limit, cursor=cursor))
+        return _walk(lambda cursor: self.list_campaigns_page(organization_id=organization_id, brand_id=brand_id, ended=ended, limit=limit, cursor=cursor))
 
     def list_tracking_domains_page(
         self,
@@ -872,7 +879,9 @@ class PoliticalCommsClient:
     def get_campaign_verify_request(self, id: str) -> JsonDict:
         """GET /campaign-verify-requests/{id}
 
-        One request with its status, expiry and tokens.
+        One request with its status, expiry and tokens. Each token's ``token`` is None
+        here and in lists: tell them apart by ``token_last4``, and get the full one from
+        :meth:`verify_campaign_verify_request_pin`.
         """
         return self._request("GET", f"/campaign-verify-requests/{id}")
 
@@ -1041,7 +1050,7 @@ class PoliticalCommsClient:
 
         CHARGES the fee (at most once per draft) and sends the draft to Campaign Verify. On 502
         ``CAMPAIGN_VERIFY_UNCONFIRMED`` the fee is held and the next submit is not charged
-        again.
+        again. When a ``CAMPAIGN_VERIFY_INCOMPLETE`` follows a fee already paid, the message says so.
         """
         return self._request(
             "POST",
@@ -1075,7 +1084,8 @@ class PoliticalCommsClient:
     ) -> JsonDict:
         """POST /campaign-verify-requests/{id}/verify-pin
 
-        Finishes a request with the PIN sent to the committee's filing contact.
+        Finishes a request with the PIN sent to the committee's filing contact. The only answer
+        with the full ``token``; call it again on a verified request to get it again.
         """
         return self._request(
             "POST",
@@ -1399,7 +1409,8 @@ class PoliticalCommsClient:
         offers, the column it reads, and whether it is a standard field. When
         ``import.status`` or ``email.status`` is ``failed``, that side's
         ``error`` (``{"code", "message"}``, ``None`` otherwise) says why; the
-        message is safe to show an end user.
+        message is safe to show an end user. ``field_mapping_complete`` is False when
+        the column the phone numbers came from was not recorded.
         """
         return self._request("GET", f"/contact-lists/{id}")
 
@@ -2024,10 +2035,11 @@ class PoliticalCommsClient:
 
         source_url is an https URL to an image, a video, or a contact card (.vcf),
         PDF (.pdf) or calendar invite (.ics). For those three the URL extension
-        decides the kind, and the file must be 600 KB or smaller. They are "mms"
+        decides the kind. A file for a text must be 600 KB or smaller. They are "mms"
         only.
 
-        usage is "mms" (the default) or "email_asset". MMS attachments are
+        usage is "mms" (the default) or "email_asset", which takes a JPEG, PNG, GIF
+        or WebP of up to 5 MB. MMS attachments are
         brand-scoped; email assets are organization-scoped, so brand_id must be
         omitted for them. Sending both is refused with a 400 VALIDATION_ERROR
         rather than the brand being ignored.
@@ -2436,7 +2448,11 @@ class PoliticalCommsClient:
         limit: Optional[int] = None,
         offset: Optional[int] = None,
     ) -> JsonDict:
-        """GET /projects/stats"""
+        """GET /projects/stats
+
+        Both dates are counted in full, in UTC: at most 31 days, starting no more than 90 days ago.
+        ``status`` narrows the projects, the paging and the ``summary``.
+        """
         return self._request(
             "GET",
             "/projects/stats",
@@ -2722,8 +2738,10 @@ class PoliticalCommsClient:
         """GET /projects/{id}/report
 
         ``insights`` (reactions and issues in the replies) and ``variants``
-        (figures per version of an A/B test; None with one message).
-        ``sections`` is a comma-separated subset; the default is both.
+        (figures per version of an A/B test; None with one message) by default.
+        ``sections`` is a comma-separated list that can also name ``links``
+        (clicks), ``timeline`` (messages and replies by hour) and ``errors``
+        (why messages failed, by delivery error code).
         """
         return self._request("GET", f"/projects/{id}/report", query={"sections": sections})
 
@@ -3021,7 +3039,8 @@ class PoliticalCommsClient:
         """POST /projects/{id}/approve
 
         Approves a project that is ``awaiting_approval``; it moves to ``ready``. Never sends or
-        schedules.
+        schedules. While a required email approver has not approved, it is a 409
+        ``PROJECT_APPROVERS_PENDING``.
         """
         return self._request("POST", f"/projects/{id}/approve", idempotency_key=idempotency_key)
 
@@ -3107,6 +3126,7 @@ class PoliticalCommsClient:
         reply_reaction: Optional[str] = None,
         reply_issue: Optional[str] = None,
         reply_leaning: Optional[str] = None,
+        organization_id: Optional[str] = None,
     ) -> JsonDict:
         """GET /conversations
 
@@ -3121,6 +3141,7 @@ class PoliticalCommsClient:
         ``"stop"``), ``reply_issue`` (such as ``"economy"`` or
         ``"healthcare"``) and ``reply_leaning`` (``"support"``, ``"oppose"``,
         ``"undecided"`` or ``"unclear"``) filter by what the replies say.
+        ``organization_id`` keeps one organization: the key's own or one below it.
 
         Recommended for recovering inbound messages missed when a
         ``message.replied`` webhook endpoint was down: poll no more than once
@@ -3139,6 +3160,7 @@ class PoliticalCommsClient:
                 "reply_reaction": reply_reaction,
                 "reply_issue": reply_issue,
                 "reply_leaning": reply_leaning,
+                "organization_id": organization_id,
             },
         )
 
@@ -3155,7 +3177,8 @@ class PoliticalCommsClient:
     ) -> JsonDict:
         """GET /conversations/{id}/messages
 
-        Newest first. Reading never marks the thread read in the dashboard.
+        Newest first. ``cost`` is what a text you sent cost, in dollars; it is None until it is
+        charged and on replies. Reading never marks the thread read in the dashboard.
         """
         return self._request(
             "GET",
@@ -3169,6 +3192,7 @@ class PoliticalCommsClient:
         text: str = "",
         *,
         media_ids: Optional[Sequence[str]] = None,
+        check_only: bool = False,
         idempotency_key: Optional[str] = None,
     ) -> JsonDict:
         """POST /conversations/{id}/messages
@@ -3189,10 +3213,17 @@ class PoliticalCommsClient:
         sending is paused for the organization or platform-wide; the error's
         ``body["details"]["scope"]`` is ``"organization"`` or ``"platform"``.
         A public link shortener or numeric IP address link in ``text`` is a 400.
+
+        ``check_only=True`` only checks the wording: nothing is sent or charged, and the
+        result's ``data`` is ``conversation_id`` and ``warnings`` (as in
+        :meth:`get_project_send_check`). With an ``idempotency_key`` of your own, use a
+        different one for the send.
         """
         body: JsonDict = {"text": text}
         if media_ids:
             body["media_ids"] = list(media_ids)
+        if check_only:
+            body["check_only"] = True
         return self._request(
             "POST",
             f"/conversations/{id}/messages",
@@ -3207,12 +3238,14 @@ class PoliticalCommsClient:
         add_tags: Optional[Sequence[str]] = None,
         remove_tags: Optional[Sequence[str]] = None,
         read: Optional[bool] = None,
+        status: Optional[str] = None,
         idempotency_key: Optional[str] = None,
     ) -> JsonDict:
         """PATCH /conversations/{conversation_id}
 
-        Adds or removes inbox tags by name, or marks the thread read (``read=True``). Send at
-        least one. Never opts anyone in or out; opt-out tags are refused.
+        Adds or removes inbox tags by name, marks the thread read (``read=True``), or closes it
+        (``status="inactive"``) or reopens it (``"active"``). Send at least one. A thread whose
+        contact opted out cannot be closed or reopened: a 409 ``CONTACT_OPTED_OUT``. Never opts anyone in or out; opt-out tags are refused.
         """
         return self._request(
             "PATCH",
@@ -3222,6 +3255,7 @@ class PoliticalCommsClient:
                     "add_tags": _list(add_tags),
                     "remove_tags": _list(remove_tags),
                     "read": read,
+                    "status": status,
                 }
             ),
             idempotency_key=idempotency_key,
@@ -3356,8 +3390,8 @@ class PoliticalCommsClient:
         email) answers ``kind``, ``subject``, ``preheader`` and ``html``, and is
         charged one email draft only when it carries the email. It can take a
         minute or two: it needs an ``idempotency_key`` of your own (the call
-        raises ``ValueError`` without one) and a client ``timeout`` above 100
-        seconds. A ``409 IDEMPOTENCY_CONFLICT`` (sent with a ``Retry-After``
+        raises ``ValueError`` without one) and a client ``timeout`` above 40
+        seconds (the default is 30). A ``409 IDEMPOTENCY_CONFLICT`` (sent with a ``Retry-After``
         header) means it is still being written: repeat the same request with
         the same key to collect it. The client does not wait and repeat for you.
         The key keeps its email for 30 days.
@@ -3682,8 +3716,9 @@ class PoliticalCommsClient:
     def delete_opt_out(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
         """DELETE /opt-outs/{id}
 
-        Removes an opt-out your team added. One made by texting STOP is a 409
-        ``OPT_OUT_BY_REPLY``. Needs ``public:delete``.
+        Removes an opt-out added through the API or uploaded in a file. One made by texting STOP
+        is a 409 ``OPT_OUT_BY_REPLY``; one someone on your team added by hand in the app is a 409
+        ``OPT_OUT_BY_PERSON``, removed in the app. Needs ``public:delete``.
         """
         return self._request("DELETE", f"/opt-outs/{id}", idempotency_key=idempotency_key)
 
@@ -3794,7 +3829,8 @@ class PoliticalCommsClient:
         (``purchase=True`` and ``uses``). A purchase without ``expected_total`` only answers the
         price. With ``expected_total`` it buys and needs an ``idempotency_key`` of its own:
         after a timeout, send the same body with the same key, which charges once. The client
-        does not retry a 5xx on a purchase.
+        does not retry a 5xx on a purchase. The answer to adding a link domain can carry
+        ``warnings`` about its reputation or age; the domain is added either way.
         """
         buying = bool(purchase) and expected_total is not None
         if buying and not idempotency_key:
@@ -3861,7 +3897,10 @@ class PoliticalCommsClient:
         brand_id: Optional[str] = None,
         campaign_id: Optional[str] = None,
     ) -> JsonDict:
-        """GET /messages/stats"""
+        """GET /messages/stats
+
+        Both dates are counted in full, in UTC: at most 31 days, starting no more than 180 days ago.
+        """
         return self._request(
             "GET",
             "/messages/stats",
@@ -3903,7 +3942,11 @@ class PoliticalCommsClient:
         *,
         organization_id: Optional[str] = None,
     ) -> JsonDict:
-        """GET /ledger/usage/by-initiator"""
+        """GET /ledger/usage/by-initiator
+
+        ``usageAmount``, on each initiator and in total, is usage only; ``totalAmount`` also counts
+        payments and adjustments.
+        """
         return self._request(
             "GET",
             "/ledger/usage/by-initiator",
@@ -4099,9 +4142,14 @@ class PoliticalCommsClient:
             query={"organization_id": organization_id, "limit": limit, "cursor": cursor},
         )
 
-    def get_webhook_endpoint(self, id: str) -> JsonDict:
-        """GET /webhook-endpoints/{id}."""
-        return self._request("GET", f"/webhook-endpoints/{id}")
+    def get_webhook_endpoint(self, id: str, *, deliveries: Optional[str] = None) -> JsonDict:
+        """GET /webhook-endpoints/{id}
+
+        ``deliveries`` (``"all"`` or ``"failed"``) adds ``recent_deliveries``: up to 100 from the
+        last 7 days, newest first, each with its ``event_type``, ``status``, ``http_status`` and
+        ``error``.
+        """
+        return self._request("GET", f"/webhook-endpoints/{id}", query={"deliveries": deliveries})
 
     def create_webhook_endpoint(
         self,
@@ -4122,10 +4170,12 @@ class PoliticalCommsClient:
         ``contact_list.analyzed``, ``draft.status_changed``, ``conversation.status_changed``,
         ``brand.status_changed``, ``campaign.status_changed``,
         ``campaign_verify_request.status_changed``, ``toll_free_verification.status_changed``,
-        ``export.status_changed`` (its ``download_url`` is always null: read :meth:`get_export`).
+        ``export.status_changed`` (its ``download_url`` is always null: read :meth:`get_export`),
+        ``contact_list.status_changed`` (the import of a list's phone numbers ended).
 
         The API does not replay this call by Idempotency-Key: a retry with the same ``name`` is
-        a 409, so list the endpoints and rotate the secret.
+        a 409, so list the endpoints and rotate the secret. Needs a key with ``public:read`` as
+        well as ``public:write``.
         """
         return self._request(
             "POST",
@@ -4154,7 +4204,7 @@ class PoliticalCommsClient:
         """PATCH /webhook-endpoints/{id}
 
         Send only what changes; ``event_types`` replaces the whole list. ``enabled=True`` turns
-        a disabled endpoint back on.
+        a disabled endpoint back on. Needs a key with ``public:read`` as well as ``public:write``.
         """
         return self._request(
             "PATCH",
@@ -4248,12 +4298,21 @@ class PoliticalCommsClient:
         limit: Optional[int] = None,
         cursor: Optional[str] = None,
         scope: Optional[str] = None,
+        organization_id: Optional[str] = None,
     ) -> JsonDict:
-        """GET /email/suppressions."""
+        """GET /email/suppressions
+
+        ``organization_id`` reads a sub-organization; the default is the key's own.
+        """
         return self._request(
             "GET",
             "/email/suppressions",
-            query={"limit": limit, "cursor": cursor, "scope": scope},
+            query={
+                "limit": limit,
+                "cursor": cursor,
+                "scope": scope,
+                "organization_id": organization_id,
+            },
         )
 
     def add_email_suppressions(
@@ -4269,7 +4328,9 @@ class PoliticalCommsClient:
         """POST /email/suppressions.
 
         Up to 5000 addresses per call. Malformed addresses come back in `invalid`
-        rather than failing the batch.
+        rather than failing the batch. Ones already suppressed for a reason this call did
+        not replace (an unsubscribe, a complaint or a bounce) come back in
+        `already_suppressed`, each with ``email`` and ``reason``.
 
         ``reason`` is ``"manual"`` (the default) or ``"unsubscribe"``; any other
         value is a 400.
@@ -4554,7 +4615,9 @@ class PoliticalCommsClient:
         A ``resume_at`` more than a minute in the past is a 400
         ``VALIDATION_ERROR``. Raises ``409 SENDING_PAUSED`` if sending is
         suspended, ``409 EMAIL_CAMPAIGN_TEST_REQUIRED`` if content changed
-        during the pause and was not tested since, and a 409 ``CONFLICT`` for
+        during the pause and was not tested since, ``409
+        EMAIL_CAMPAIGN_APPROVAL_REQUIRED`` if that edit cleared the approval
+        (approve it, then resume), and a 409 ``CONFLICT`` for
         ``draft``, ``awaiting_test``, ``awaiting_approval``, ``ready`` or
         ``completed``. An already running campaign returns 200 unchanged.
         """
@@ -4876,7 +4939,9 @@ class PoliticalCommsClient:
     def approve_email_campaign(self, id: str, *, idempotency_key: Optional[str] = None) -> JsonDict:
         """POST /email/campaigns/{id}/approve
 
-        Approves a campaign that is ``awaiting_approval``; schedule it next.
+        Approves a campaign that is ``awaiting_approval``; schedule it next. It also approves a
+        ``paused`` campaign whose approval an edit cleared, once the new content is tested (409
+        ``EMAIL_CAMPAIGN_TEST_REQUIRED``); that one stays paused, so resume it next.
         """
         return self._request(
             "POST",

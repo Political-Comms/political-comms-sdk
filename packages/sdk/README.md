@@ -140,7 +140,12 @@ for await (const brand of client.paginate(client.listBrandsPage, { limit: 200 })
   console.log(brand.brand_name);
 }
 
-// A list under an id: wrap the call.
+// The second argument takes the list's own filters.
+for await (const brand of client.paginate(client.listBrandsPage, { organization_id: orgId })) {
+  console.log(brand.status);
+}
+
+// A list under an id: wrap the call, and put its filters inside.
 for await (const person of client.paginate((query) => client.listContactListMembers(listId, query))) {
   console.log(person.phone, person.opted_out);
 }
@@ -164,7 +169,8 @@ console.log(submitted.data.status, submitted.data.status_reason, submitted.charg
 
 To follow the review, read the resource again or subscribe a webhook endpoint to
 `brand.status_changed`, `campaign.status_changed`, `campaign_verify_request.status_changed` or
-`toll_free_verification.status_changed`. `export.status_changed` reports an export; call
+`toll_free_verification.status_changed`. `contact_list.status_changed` reports the end of a
+contact list import, and `export.status_changed` an export; call
 `getExport` for its download link. A campaign can send only once its `sendable` is true.
 
 ## Skip holidays and busy days
@@ -425,7 +431,10 @@ then. The API does not replay either one by idempotency key: if you lose the cre
 find the endpoint with `listWebhookEndpoints` and rotate its secret. `testWebhookEndpoint` sends
 one sample event. `failing_since` is the start of the current run of failed deliveries (`null`
 while healthy), and `disabled_reason` is `consecutive_failures` when the platform switched an
-endpoint off after 3 days with no successful delivery. Re-enabling the endpoint
+endpoint off after 3 days of failures, over at least 3 events, with no successful delivery.
+`getWebhookEndpoint(id, { deliveries: 'failed' })` adds its failed deliveries of the last 7 days.
+Creating and updating an endpoint need a key with `public:read` as well as `public:write`.
+Re-enabling the endpoint
 (`updateWebhookEndpoint(id, { enabled: true })`) clears both. `WebhookEventType` lists every
 event.
 
@@ -489,6 +498,13 @@ await client.replyToConversation(conversationId, { text: 'Thanks for reaching ou
 
 // Reply with media (image, video, contact card, PDF or calendar invite) from the media library (one flat-rate MMS).
 await client.replyToConversation(conversationId, { text: 'Here is the flyer', media_ids: [mediaId] });
+
+// Check the wording first: sends nothing and is free.
+const { data: check } = await client.replyToConversation(conversationId, { text: 'Thanks!', check_only: true });
+for (const warning of check.warnings) console.log(warning.message, warning.fix);
+
+// Close it; a reply from the contact reopens it. `status: 'active'` reopens it yourself.
+await client.updateConversation(conversationId, { status: 'inactive' });
 
 // Recover inbound messages missed while a webhook endpoint was down.
 const { data: page } = await client.listConversations({ updated_since: lastSeenAt });
@@ -576,7 +592,7 @@ const { data: balance } = await client.getBalance();
 await client.addFunds({ amount: 100 }, { idempotencyKey: paymentId });
 await client.updateBalance({ auto_recharge: { enabled: true, threshold: 100, target: 500 } });
 
-for await (const entry of client.paginate(client.listLedgerEntries, { type: 'usage' as const, limit: 200 })) {
+for await (const entry of client.paginate(client.listLedgerEntries, { type: 'usage', limit: 200 })) {
   console.log(entry.created_at, entry.amount);
 }
 const { data: invoices } = await client.listInvoices();
@@ -614,7 +630,7 @@ const request = { kind: 'email_template', brief: 'Remind supporters that early v
 const { data: email } = await client.createGeneration(request, { idempotencyKey: draftId });
 ```
 
-An email can take a minute or two. A 409 `IDEMPOTENCY_CONFLICT` means it is still being written:
+An email can take a minute or two, and a request waits about 40 seconds. A 409 `IDEMPOTENCY_CONFLICT` means it is still being written:
 wait a little and repeat the same request with the same key. The client does not do this for you.
 
 ## Email
@@ -661,7 +677,9 @@ any pause reason, but if the cause still holds the platform pauses it again.
 Only `api`, `manual`, and `provider_refused` pauses wait for a person; the rest
 resume on their own once the cause clears. Resume returns `409 SENDING_PAUSED`
 while sending is suspended, and `409 EMAIL_CAMPAIGN_TEST_REQUIRED` when content
-changed during the pause (send one with `testEmailCampaign`, then resume).
+changed during the pause (send one with `testEmailCampaign`, then resume). When that
+edit also cleared an approval it returns `409 EMAIL_CAMPAIGN_APPROVAL_REQUIRED`: call
+`approveEmailCampaign`, then resume.
 
 ```ts
 await client.pauseEmailCampaign(id);
@@ -748,7 +766,7 @@ Configure the retry budget with `maxRetries` (retries after the first attempt, d
 const client = new PoliticalCommsClient({ maxRetries: 2 });
 ```
 
-Every `POST` and `PATCH` request carries an `Idempotency-Key` header (a random UUID) so retries are safe; the API returns the cached first response when a key is replayed. `DELETE` requests send the header only when you supply a key. Supply your own key per call when you need cross-process deduplication:
+Every `POST` and `PATCH` request carries an `Idempotency-Key` header (a random UUID) so retries are safe; the API returns the cached first response when a key is replayed. A key used before with a different body is a 422 `IDEMPOTENCY_MISMATCH`, and one that is not 16 to 200 printable ASCII characters a 422 `IDEMPOTENCY_KEY_INVALID`; nothing is done. `DELETE` requests send the header only when you supply a key. Supply your own key per call when you need cross-process deduplication:
 
 ```ts
 await client.createProject(body, { idempotencyKey: 'send-2026-11-03-wave-1' });

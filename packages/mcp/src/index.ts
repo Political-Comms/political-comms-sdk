@@ -335,7 +335,7 @@ async function confirmationRequest(
 
 async function start(): Promise<void> {
   const server = new Server(
-    { name: 'political-comms', version: '0.33.1' },
+    { name: 'political-comms', version: '0.34.0' },
     { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 

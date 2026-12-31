@@ -157,11 +157,11 @@ export const VERIFICATION_RESOURCES: Resource[] = [
         run: (client, args) => client.listCampaignVerifyRequests(bodyOf(args)),
       },
       detail: {
-        summary: 'One request with its status, filing details, and tokens once VERIFIED.',
+        summary: 'One request with its status and filing details. Once VERIFIED, tokens lists each token by token_last4.',
         details:
           'status: DRAFT; REQUESTED and IN_REVIEW (about one business day); APPROVED and PIN_SENT (waiting for the ' +
           'PIN sent to the filing contact); VERIFIED; REJECTED; WITHDRAWN; EXPIRED. renewable true means a new ' +
-          'election cycle has begun. tokens are secrets: use them in a tool call when needed, never repeat them.',
+          'election cycle has begun. token itself is null here: only write_campaign_verify_requests verify_pin answers it.',
         input: { id: idParam },
         required: ['id'],
         run: (client, args) => client.getCampaignVerifyRequest(s(args, 'id')),
@@ -203,7 +203,8 @@ export const VERIFICATION_RESOURCES: Resource[] = [
         estimate: verifyFee,
         details:
           'Review takes about one business day; a PIN then goes to the filing contact, so confirm that the user can ' +
-          'reach that contact. A 422 names what is missing or refused. After a 502 CAMPAIGN_VERIFY_UNCONFIRMED the ' +
+          'reach that contact. A 422 names what is missing or refused, and says when a fee ' +
+          'already paid is held. After a 502 CAMPAIGN_VERIFY_UNCONFIRMED the ' +
           'fee is held: submit again a few minutes later and it is not charged twice.',
         input: { id: idParam },
         required: ['id'],
@@ -213,8 +214,9 @@ export const VERIFICATION_RESOURCES: Resource[] = [
         summary: 'Finish an approved request with the PIN its filing contact received. Free.',
         details:
           'Ask the user for the PIN; never guess one. On success status is VERIFIED: use the request id as ' +
-          'campaign_verify_request_id in write_brands create, or its token in write_brands vet. After a 502 read ' +
-          'the request before trying again.',
+          'campaign_verify_request_id in write_brands create, or its token in write_brands vet. The token is a secret: ' +
+          'never repeat it back. Calling this again on a verified request answers it again. After a 502 read the ' +
+          'request before trying again.',
         input: { id: idParam, pin: text('The PIN from the email or text') },
         required: ['id', 'pin'],
         run: (client, args) => client.verifyCampaignVerifyRequestPin(s(args, 'id'), { pin: s(args, 'pin') }),

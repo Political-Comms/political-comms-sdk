@@ -16,6 +16,7 @@ import type {
   CreateCampaignVerifyRequestRequest,
   CreateDomainRequest,
   CreateDomainResult,
+  Domain,
   CreateEmailDomainRequest,
   CreateEmailSenderRequest,
   CreateExportRequest,
@@ -246,7 +247,11 @@ function createDomainConfirm(flags: Flags): string | undefined {
 
 function showCreatedDomain(context: Context, result: Data<CreateDomainResult>): void {
   const data = result.data;
-  if (data?.status !== 'quote') return showDomain(context, result);
+  if (data?.status !== 'quote') {
+    showDomain(context, result);
+    for (const warning of (data as Domain | undefined)?.warnings ?? []) context.io.out(`Warning: ${warning.message}`);
+    return;
+  }
   context.io.out('PRICE CHECK ONLY: nothing was bought or charged.');
   context.io.out(kv(data));
   if (data.total) {
@@ -364,9 +369,9 @@ function vetRequest(flags: Flags): VetBrandRequest {
 
 const campaigns: Record<string, ResourceCommand> = {
   'campaigns list': wholeList(
-    'List 10DLC campaigns (--organization-id, --brand-id, --limit, --cursor)',
+    'List 10DLC campaigns (--organization-id, --brand-id, --limit, --cursor); --ended lists the ones that are over',
     ({ client, flags }) => {
-      const filters = { ...org(flags), brand_id: flags['brand-id'] };
+      const filters = { ...org(flags), brand_id: flags['brand-id'], ended: flags.ended };
       return {
         all: () => client.listCampaigns(filters),
         page: (query) => client.listCampaignsPage({ ...filters, ...query }),
@@ -806,17 +811,22 @@ const projects: Record<string, ResourceCommand> = {
 
 const audience: Record<string, ResourceCommand> = {
   'conversations update': onId({
-    help: 'Tag or mark read (--add-tag, --remove-tag, repeatable; --mark-read)',
+    help: 'Tag, mark read, close or reopen (--add-tag, --remove-tag, repeatable; --mark-read; --status active|inactive)',
     call: ({ client, id, flags }) => {
       const add = flags['add-tag'];
       const remove = flags['remove-tag'];
-      if (!add && !remove && !flags['mark-read']) {
-        throw new UsageError('conversations update requires --add-tag, --remove-tag or --mark-read');
+      const { status } = flags;
+      if (status !== undefined && status !== 'active' && status !== 'inactive') {
+        throw new UsageError('conversations update --status must be active or inactive');
+      }
+      if (!add && !remove && !flags['mark-read'] && !status) {
+        throw new UsageError('conversations update requires --add-tag, --remove-tag, --mark-read or --status');
       }
       return client.updateConversation(id, {
         ...(add && { add_tags: add }),
         ...(remove && { remove_tags: remove }),
         ...(flags['mark-read'] && { read: true as const }),
+        ...(status && { status }),
       });
     },
     print: ({ io, id }) => io.out(`Updated conversation ${id}.`),

@@ -4,6 +4,8 @@ import type {
   CampaignUseCase,
   CreateBrandRequest,
   CreateCampaignRequest,
+  CursorQuery,
+  ListCampaignsQuery,
   PoliticalCommsClient,
   SubmitCampaignRequest,
   UpdateBrandRequest,
@@ -195,7 +197,8 @@ export const REGISTRATION_RESOURCES: Resource[] = [
         details:
           'external orders a paid third-party vetting. existing applies a Campaign Verify token the committee ' +
           'already holds (campaign_verify_token required); committees and PACs are vetted this way. A 409 ' +
-          'VETTING_NOT_ELIGIBLE says why this brand cannot be vetted that way, and charges nothing.',
+          'VETTING_NOT_ELIGIBLE says why this brand cannot be vetted that way (its token may already be on another ' +
+          'brand), and charges nothing.',
         input: {
           id: idParam,
           type: choice(['external', 'existing'], 'Which vetting'),
@@ -213,14 +216,20 @@ export const REGISTRATION_RESOURCES: Resource[] = [
     modes: {
       list: {
         summary: 'Campaigns with their status. One can send only once sendable is true.',
-        input: { organization_id: orgFilter, brand_id: brandFilter, ...pageParams },
+        input: {
+          organization_id: orgFilter,
+          brand_id: brandFilter,
+          ended: flag('true lists the campaigns that are over instead (deactivated or expired), each with ended_at'),
+          ...pageParams,
+        } satisfies Fields<ListCampaignsQuery & CursorQuery>,
         run: (client, args) => client.listCampaignsPage(bodyOf(args)),
       },
       detail: {
         summary: 'One campaign with everything declared to the registry, status, status_reason, and sendable.',
         details:
           'status: draft, submitted, pending_approvals (with the registry or carriers), active (registered; sends ' +
-          'once sendable is true), failed or rejected (see status_reason), suspended, expired. warnings are ' +
+          'once sendable is true), failed or rejected (see status_reason), suspended, expired, deleted. registration_status is the ' +
+          'progress at the registry and the carriers, in names to show a client. warnings are ' +
           'things the registry may question; they never block a submit.',
         input: { id: idParam },
         required: ['id'],

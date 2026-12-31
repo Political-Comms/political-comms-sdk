@@ -118,6 +118,10 @@ import type {
   ListEmailDomainsQuery,
   ListWebhookEndpointsQuery,
   WebhookEndpoint,
+  WebhookEndpointWithDeliveries,
+  GetWebhookEndpointQuery,
+  CheckReplyRequest,
+  CheckReplyResult,
   ListEmailSuppressionsQuery,
   ListEmailTemplatesQuery,
   RemoveEmailSuppressionsRequest,
@@ -507,7 +511,11 @@ export class PoliticalCommsClient {
     return this.request(
       'GET',
       '/campaigns',
-      { organization_id: query.organization_id, brand_id: query.brand_id },
+      {
+        organization_id: query.organization_id,
+        brand_id: query.brand_id,
+        ended: query.ended !== undefined ? String(query.ended) : undefined,
+      },
       undefined,
       options,
     );
@@ -985,7 +993,8 @@ export class PoliticalCommsClient {
    * at most once per draft, and sends the request. Review takes about one
    * business day; a PIN then goes to the filing contact: finish with
    * `verifyCampaignVerifyRequestPin`. After a 502 `CAMPAIGN_VERIFY_UNCONFIRMED`
-   * the fee is held, and a submit a few minutes later is not charged again. The
+   * the fee is held, and a submit a few minutes later is not charged again. When a
+   * `CAMPAIGN_VERIFY_INCOMPLETE` follows a fee already paid, the message says so. The
    * client does not retry a 5xx on this call.
    */
   submitCampaignVerifyRequest(
@@ -1384,8 +1393,10 @@ export class PoliticalCommsClient {
   }
 
   /**
-   * DELETE /opt-outs/{id}. Removes an opt-out your team added. One the person made
-   * by texting STOP throws a 409 `OPT_OUT_BY_REPLY`.
+   * DELETE /opt-outs/{id}. Removes an opt-out added through the API or uploaded in a
+   * file. One the person made by texting STOP throws a 409 `OPT_OUT_BY_REPLY`. One
+   * someone on your team added by hand in the app throws a 409 `OPT_OUT_BY_PERSON`:
+   * remove it in the app.
    */
   deleteOptOut(id: string, options?: RequestOptions): Promise<ApiResponse<DeletedResult>> {
     return this.request('DELETE', `/opt-outs/${encodeURIComponent(id)}`, undefined, undefined, options);
@@ -1899,6 +1910,8 @@ export class PoliticalCommsClient {
    * POST /projects/{id}/approve. Moves an `awaiting_approval` project to
    * `ready`. It never sends or schedules: call `scheduleProject` or
    * `startProject` next. Any other status is a 409 `INVALID_STATE_TRANSITION`.
+   * While a required email approver has not approved, it is a 409
+   * `PROJECT_APPROVERS_PENDING`: wait for them, or have an admin remove that approver.
    */
   approveProject(id: string, options?: RequestOptions): Promise<ApiResponse<ProjectDetail>> {
     return this.request('POST', `/projects/${encodeURIComponent(id)}/approve`, undefined, undefined, options);
@@ -2000,6 +2013,7 @@ export class PoliticalCommsClient {
         reply_reaction: query.reply_reaction,
         reply_issue: query.reply_issue,
         reply_leaning: query.reply_leaning,
+        organization_id: query.organization_id,
         limit: query.limit,
         cursor: query.cursor,
       },
@@ -2014,8 +2028,9 @@ export class PoliticalCommsClient {
   }
 
   /**
-   * PATCH /conversations/{id}. Adds and removes inbox tags by name, or marks the
-   * conversation read. Free. It never opts anyone out: an opt-out tag is a 400.
+   * PATCH /conversations/{id}. Adds and removes inbox tags by name, marks the
+   * conversation read, or closes and reopens it with `status`. Free. It never opts
+   * anyone out: an opt-out tag is a 400.
    */
   updateConversation(
     id: string,
@@ -2051,12 +2066,26 @@ export class PoliticalCommsClient {
    * `409 SENDING_PAUSED` if sending is paused for the organization or
    * platform-wide; `error.body.details.scope` is `'organization' | 'platform'`.
    * A public link shortener or numeric IP address link in `text` is a 400.
+   *
+   * `check_only: true` only checks the wording: nothing is sent or charged, and the
+   * answer holds `warnings`. With an `idempotencyKey` of your own, use a different one
+   * for the send.
    */
+  replyToConversation(
+    id: string,
+    body: CheckReplyRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<CheckReplyResult>>;
   replyToConversation(
     id: string,
     body: ReplyToConversationRequest,
     options?: RequestOptions,
-  ): Promise<ApiResponse<ReplyToConversationResult>> {
+  ): Promise<ApiResponse<ReplyToConversationResult>>;
+  replyToConversation(
+    id: string,
+    body: ReplyToConversationRequest | CheckReplyRequest,
+    options?: RequestOptions,
+  ): Promise<ApiResponse<ReplyToConversationResult | CheckReplyResult>> {
     return this.request(
       'POST',
       `/conversations/${encodeURIComponent(id)}/messages`,
@@ -2360,12 +2389,18 @@ export class PoliticalCommsClient {
     );
   }
 
-  /** GET /webhook-endpoints/{id}. */
-  getWebhookEndpoint(id: string, options?: RequestOptions): Promise<ApiResponse<WebhookEndpoint>> {
+  /**
+   * GET /webhook-endpoints/{id}. `deliveries`, given beside the request options, adds
+   * `recent_deliveries`.
+   */
+  getWebhookEndpoint(
+    id: string,
+    options?: RequestOptions & GetWebhookEndpointQuery,
+  ): Promise<ApiResponse<WebhookEndpointWithDeliveries>> {
     return this.request(
       'GET',
       `/webhook-endpoints/${encodeURIComponent(id)}`,
-      undefined,
+      { deliveries: options?.deliveries },
       undefined,
       options,
     );
@@ -2375,7 +2410,8 @@ export class PoliticalCommsClient {
    * POST /webhook-endpoints. `secret` is shown only here. The API does not
    * replay this call by idempotency key: if the response is lost, a retry with
    * the same `name` is a 409 `CONFLICT`; find the endpoint with
-   * `listWebhookEndpoints` and rotate its secret.
+   * `listWebhookEndpoints` and rotate its secret. Needs a key with `public:read` as
+   * well as `public:write`.
    */
   createWebhookEndpoint(
     body: CreateWebhookEndpointRequest,
@@ -2386,7 +2422,8 @@ export class PoliticalCommsClient {
 
   /**
    * PATCH /webhook-endpoints/{id}. `enabled: true` turns an endpoint back on.
-   * Events that happen while it is off are not sent later.
+   * Events that happen while it is off are not sent later. Needs a key with
+   * `public:read` as well as `public:write`.
    */
   updateWebhookEndpoint(
     id: string,
@@ -2582,7 +2619,7 @@ export class PoliticalCommsClient {
     return this.request(
       'GET',
       '/email/suppressions',
-      { limit: query.limit, cursor: query.cursor, scope: query.scope },
+      { organization_id: query.organization_id, limit: query.limit, cursor: query.cursor, scope: query.scope },
       undefined,
       options,
     );
@@ -2591,9 +2628,9 @@ export class PoliticalCommsClient {
   /**
    * POST /email/suppressions.
    * Up to 5000 addresses. Malformed ones come back in `invalid`, not as an
-   * error. Once GA, also returns `403 ENTITLEMENT_REQUIRED` if the
-   * organization is not entitled to email; `error.body.details.entitlement`
-   * is `'email'`.
+   * error; ones already suppressed for a stronger reason in `already_suppressed`.
+   * Once GA, also returns `403 ENTITLEMENT_REQUIRED` if the organization is not
+   * entitled to email; `error.body.details.entitlement` is `'email'`.
    */
   addEmailSuppressions(
     body: AddEmailSuppressionsRequest,
@@ -2717,7 +2754,9 @@ export class PoliticalCommsClient {
 
   /**
    * POST /email/campaigns/{id}/approve. Moves an `awaiting_approval` campaign to
-   * `ready`; call `scheduleEmailCampaign` next.
+   * `ready`; call `scheduleEmailCampaign` next. It also approves a `paused` campaign
+   * whose approval an edit cleared: the campaign stays `paused`, so resume it after.
+   * That needs a test of the new content first (409 `EMAIL_CAMPAIGN_TEST_REQUIRED`).
    */
   approveEmailCampaign(id: string, options?: RequestOptions): Promise<ApiResponse<EmailCampaign>> {
     return this.request(
@@ -2790,9 +2829,10 @@ export class PoliticalCommsClient {
    * `provider_refused` pause returns after one more refused batch). Returns
    * `409 SENDING_PAUSED` if sending is suspended, `409
    * EMAIL_CAMPAIGN_TEST_REQUIRED` if content changed during the pause and was
-   * not tested since, a 409 `CONFLICT` for `draft`, `awaiting_test`,
-   * `awaiting_approval`, `ready`, or `completed`, and 400 `VALIDATION_ERROR`
-   * for a `resume_at` in the past. Already running returns 200 unchanged.
+   * not tested since, `409 EMAIL_CAMPAIGN_APPROVAL_REQUIRED` if that edit cleared
+   * the approval (call `approveEmailCampaign`, then resume), a 409 `CONFLICT` for
+   * `draft`, `awaiting_test`, `awaiting_approval`, `ready`, or `completed`, and 400
+   * `VALIDATION_ERROR` for a `resume_at` in the past. Already running returns 200 unchanged.
    */
   resumeEmailCampaign(
     id: string,
@@ -2964,17 +3004,19 @@ export class PoliticalCommsClient {
   /**
    * Walks every page of a cursor list and yields its rows. Pass any list method
    * that takes a cursor, unbound: `client.paginate(client.listBrandsPage)`.
-   * For a list under an id, wrap it:
+   * The second argument takes that list's filters. For a list under an id, wrap it
+   * and put the filters inside:
    * `client.paginate((query) => client.listContactListMembers(id, query))`.
    */
-  async *paginate<Query extends CursorQuery, Row>(
+  async *paginate<Query extends CursorQuery | undefined = CursorQuery, Row = unknown>(
     list: (query: Query, options?: RequestOptions) => Promise<ApiResponse<CursorPage<Row>>>,
-    query: Query = {} as Query,
+    // NoInfer: the filters are checked against the list method, not the method against them.
+    query?: NoInfer<NonNullable<Query>>,
     options?: RequestOptions,
   ): AsyncGenerator<Row, void, undefined> {
-    let cursor = query.cursor;
+    let cursor = query?.cursor;
     do {
-      const { data: page } = await list.call(this, { ...query, cursor }, options);
+      const { data: page } = await list.call(this, { ...query, cursor } as Query, options);
       yield* page.data;
       cursor = page.next_cursor ?? undefined;
     } while (cursor !== undefined);

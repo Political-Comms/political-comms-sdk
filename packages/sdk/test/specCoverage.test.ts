@@ -134,6 +134,7 @@ describe.skipIf(!specPresent)('API description coverage', () => {
       'campaign_verify_request.status_changed': true,
       'toll_free_verification.status_changed': true,
       'export.status_changed': true,
+      'contact_list.status_changed': true,
     };
     expect(Object.keys(typed).sort()).toEqual([...documented].sort());
   });

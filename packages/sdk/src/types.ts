@@ -42,7 +42,9 @@ export interface RequestOptions {
    * Idempotency-Key header value for POST, PATCH, and DELETE requests. For
    * POST and PATCH the client generates a UUID automatically when omitted;
    * for DELETE the header is sent only when a key is supplied. The API
-   * returns the cached first response when the same key is replayed.
+   * returns the cached first response when the same key is replayed. A key used before
+   * with a different body is a 422 `IDEMPOTENCY_MISMATCH`, and one that is not 16-200
+   * printable ASCII characters a 422 `IDEMPOTENCY_KEY_INVALID`; nothing is done.
    */
   idempotencyKey?: string;
   /** AbortSignal to cancel the request. */
@@ -113,7 +115,7 @@ export interface ChargedResponse<T> extends ApiResponse<T> {
 export interface Organization {
   id?: string;
   display_name?: string;
-  /** null for a root organization. */
+  /** Set only when your key reaches the parent, so it is null for your key's own organization. */
   parent_org_name?: string | null;
   status?: string;
   created_at?: string;
@@ -156,7 +158,7 @@ export interface OrganizationBranding {
 export interface OrganizationDetail {
   /** Pass it as `organization_id` to work in this organization. */
   id: string;
-  /** The organization directly above; null for a root organization. */
+  /** The organization directly above. Set only when your key reaches it, so it is null for your key's own organization. */
   parent_id: string | null;
   /** The name the app shows for the organization. */
   name: string;
@@ -291,7 +293,7 @@ export interface HierarchyBrand {
 export interface HierarchyNode {
   id?: string;
   name?: string;
-  /** null for the root organization of the returned tree. */
+  /** The organization directly above. Set only when your key reaches it, so it is null for your key's own organization. */
   parentId?: string | null;
   status?: string;
   contactEmail?: string | null;
@@ -570,9 +572,30 @@ export interface Campaign {
   /**
    * Registration status reported by the registrar (for example
    * `MNO_PROVISIONED`); null until the campaign is submitted for registration.
-   * The campaign's lifecycle status is `status` in GET /hierarchy.
+   * The campaign's lifecycle status is `status` in GET /hierarchy. Use
+   * `registration_status` instead: it has the same values, except that two of these
+   * name a vendor.
    */
   campaign_status?: string | null;
+  /**
+   * Registration status at the registry and the carriers, in names you can show your own
+   * clients. Null until the campaign is submitted for registration. `PROVIDER_ACCEPTED`
+   * and `PROVIDER_REJECTED` are the messaging provider's review.
+   */
+  registration_status?:
+    | "TCR_PENDING"
+    | "TCR_SUSPENDED"
+    | "TCR_EXPIRED"
+    | "TCR_ACCEPTED"
+    | "TCR_FAILED"
+    | "PROVIDER_ACCEPTED"
+    | "PROVIDER_REJECTED"
+    | "MNO_PENDING"
+    | "MNO_ACCEPTED"
+    | "MNO_REJECTED"
+    | "MNO_PROVISIONED"
+    | "MNO_PROVISIONING_FAILED"
+    | null;
   /** Short internal note set in the dashboard; null when unset. */
   notes?: string | null;
   /** Custom text added before or after the automatic STOP reply; null when stock. */
@@ -603,9 +626,21 @@ export interface Campaign {
    * registry refused it or could not be reached; `status_reason` says which, and it can
    * be corrected and submitted again. `rejected`: refused by the registry or a carrier
    * after it was registered, see `status_reason`. `suspended` and `expired`: ended by
-   * the registry or a carrier.
+   * the registry or a carrier. `deleted`: deactivated; only in the list with
+   * `ended: true`.
    */
-  status?: "draft" | "submitted" | "pending_approvals" | "active" | "failed" | "rejected" | "suspended" | "expired";
+  status?:
+    | "draft"
+    | "submitted"
+    | "pending_approvals"
+    | "active"
+    | "failed"
+    | "rejected"
+    | "suspended"
+    | "expired"
+    | "deleted";
+  /** When it ended; null when an expired campaign's date is not known. Only with `ended: true`. */
+  ended_at?: string | null;
   /** Why the campaign is failed, rejected, suspended or expired. Null in every other status. */
   status_reason?: string | null;
   /**
@@ -717,6 +752,11 @@ export interface CampaignThroughput {
 export interface ListCampaignsQuery {
   organization_id?: string;
   brand_id?: string;
+  /**
+   * `true` lists the campaigns that are over instead: deactivated, or expired with no
+   * phone number left on them. Those of a deleted brand are included.
+   */
+  ended?: boolean;
 }
 
 export type CampaignUseCase =
@@ -914,6 +954,10 @@ export interface InheritedTrackingDomain {
 export type TrackingDomain = OwnedTrackingDomain | InheritedTrackingDomain;
 
 export interface ListTrackingDomainsQuery {
+  /**
+   * One organization's view: the domains it owns are `own`, and those a parent shares
+   * with it are `inherited`.
+   */
   organization_id?: string;
 }
 
@@ -924,6 +968,18 @@ export interface DomainDnsRecord {
   host: string;
   /** The value to enter exactly as shown. */
   value: string;
+}
+
+export interface DomainWarning {
+  /**
+   * `reputation_flagged`: a reputation service lists the domain. `young_domain`: it was
+   * registered recently. New codes may be added.
+   */
+  code: "reputation_flagged" | "young_domain" | (string & {});
+  /** The domain the warning is about, which can be the root of the one added. */
+  domain: string;
+  /** A sentence to show a person. */
+  message: string;
 }
 
 /** A link or app domain of your own that the platform serves. Discriminate on `purpose`. */
@@ -957,6 +1013,12 @@ export interface Domain {
   created_at: string | null;
   /** On the answer to `createDomain` only: the setup fee charged, in dollars. */
   setup_fee?: string | null;
+  /**
+   * On the answer to adding a domain only: things to know about a link domain. The domain
+   * is added either way. Empty when there is nothing to report, when the check could not
+   * answer, and for app domains.
+   */
+  warnings?: DomainWarning[];
   /** On the answer to `verifyDomain` only: what this check found. */
   verification?: {
     /** True when this check found the records; the domain is live when `status` is `active`. */
@@ -1230,7 +1292,10 @@ export interface TollFreeVerification {
   created_at?: string;
   /** Short internal note. Never sent to the carrier. */
   notes?: string | null;
-  /** Why the carrier refused the verification. Null unless `status` is `Rejected`. */
+  /**
+   * Why the carrier refused the verification and what to change, in words you can show
+   * your own clients. Null unless `status` is `Rejected`.
+   */
   status_reason?: string | null;
   /** When `status` last changed; null when that is not on record. */
   status_updated_at?: string | null;
@@ -1468,8 +1533,15 @@ export type CampaignVerifyCommitteeType =
 export interface CampaignVerifyToken {
   /** Token ID. */
   id: string;
-  /** The token, in the form a registry takes. Treat it as a secret. */
-  token: string;
+  /**
+   * The token, in the form a registry takes. Present only in the answer to
+   * `verifyCampaignVerifyRequestPin`; null everywhere else. Call that again on a verified
+   * request to get it again. Treat it as a secret: whoever holds it can register a brand
+   * on this verification.
+   */
+  token: string | null;
+  /** The last four characters of the token, to tell tokens apart. */
+  token_last4: string | null;
   /** What the token is for: `tcr` (10DLC), or `mno` (short code and toll-free). */
   service: string;
   /** `10dlc`, `short` or `tfree`. */
@@ -1864,10 +1936,15 @@ export interface ContactListDetail {
   email?: ContactListEmail | null;
   /**
    * Which file column fills which field, including tags assigned automatically.
-   * Empty for a list that did not come from a file. The phone column of an
-   * import with no email column is missing here.
+   * Empty for a list that did not come from a file. The phone column is included when
+   * it was recorded; see `field_mapping_complete`.
    */
   field_mapping?: ContactListFieldMapping[];
+  /**
+   * False when the list came from a file but the column its phone numbers came from was
+   * not recorded, which is the case for text lists imported before this field existed.
+   */
+  field_mapping_complete?: boolean;
   /** The list's counts as of its import and updates since. For live opt-outs per person, use `listContactListMembers`. */
   stats?: ContactListStats;
   [key: string]: unknown;
@@ -2094,7 +2171,11 @@ export interface DeleteContactListResult {
 
 /** One person on a contact list. This is personal data. */
 export interface ContactListMember {
-  /** Identifies this entry on this list. */
+  /**
+   * Identifies this entry on this list. Text, up to 36 characters: a UUID on the `text`
+   * side, a whole number written as text on the `email` side. Store it as text and send
+   * it back unchanged.
+   */
   id: string;
   /**
    * Phone number in E.164 format. On the `email` side, the phone as it was in the file,
@@ -3084,13 +3165,13 @@ export interface ImportMediaRequest {
   /**
    * HTTPS URL of the file to import: an image, a video, or a contact card
    * (.vcf), PDF (.pdf) or calendar invite (.ics). For those three the extension
-   * in the URL decides the kind, and the file must be 600 KB or smaller.
+   * in the URL decides the kind. A file for a text must be 600 KB or smaller.
    */
   source_url: string;
   organization_id?: string;
   brand_id?: string;
   name?: string;
-  /** Defaults to 'mms'. Use 'email_asset' for images an email template references; contact cards, PDFs and calendar invites are 'mms' only. */
+  /** Defaults to 'mms'. Use 'email_asset' for images an email template references: a JPEG, PNG, GIF or WebP of up to 5 MB. Contact cards, PDFs and calendar invites are 'mms' only. */
   usage?: MediaUsage;
 }
 
@@ -4015,9 +4096,14 @@ export interface ProjectReplyTopics {
   issue_replies: number;
 }
 
-/** One advisory warning from GET /projects/{id}/send-check. Warnings never block a send. */
+/** One finding from the send check, or from checking a reply. Never blocks a send by itself. */
 export interface SendCheckWarning {
-  /** New codes may be added: show one you do not know as advice. */
+  /**
+   * `outside_local_hours`: at the start time, some recipients are outside 8 AM to 9 PM
+   * their own time, judged by area code. `numeric_link`: a reply links to a numeric
+   * address. Sending a reply with that or a `public_shortener` is a 400. New codes may be
+   * added: show one you do not know as advice.
+   */
   code:
     | 'public_shortener'
     | 'opt_out_missing'
@@ -4028,6 +4114,8 @@ export interface SendCheckWarning {
     | 'link_domain_unhealthy'
     | 'link_domain_new'
     | 'list_not_analyzed'
+    | 'outside_local_hours'
+    | 'numeric_link'
     | (string & {});
   /** `high` usually costs delivery, `medium` is worth fixing, `low` is polish or cost. */
   severity?: 'high' | 'medium' | 'low';
@@ -4236,11 +4324,12 @@ export interface AllProjectStats {
 export interface GetAllProjectStatsQuery {
   /** Start date in YYYY-MM-DD format. Max 31-day range, no older than 90 days. */
   startDate: string;
-  /** End date in YYYY-MM-DD format. */
+  /** End date in YYYY-MM-DD format. Both dates are counted in full, in UTC. */
   endDate: string;
   organizationId?: string;
   brandId?: string;
   campaignId?: string;
+  /** Narrows the projects, the paging and the `summary`. */
   status?: ProjectStatsStatusFilter;
   /** Number of projects to return (1-1000, default 100). */
   limit?: number;
@@ -4694,8 +4783,8 @@ export interface Conversation {
   from?: string;
   to?: string;
   /**
-   * 'active': can still receive a reply. 'inactive': no recent activity but
-   * not opted out. 'opted_out': the contact replied STOP; replies to this
+   * 'active': open. 'inactive': closed; a reply from the contact reopens it, a
+   * message you send does not. 'opted_out': the contact opted out; replies to this
    * conversation are refused with 409 CONTACT_OPTED_OUT.
    */
   status?: ConversationStatus;
@@ -4769,12 +4858,20 @@ export interface ConversationMessage {
    * inbound messages received before this field was introduced.
    */
   carrier?: string | null;
+  /**
+   * What this text cost the organization it belongs to, in dollars. Null until it is
+   * charged, on replies from the contact, and on older messages with no stored price.
+   * Replies are charged; read what they cost in the usage reads.
+   */
+  cost?: number | null;
   /** The AI draft this message was sent from; null on every other message, and once the draft record is deleted. */
   draft_id?: string | null;
   [key: string]: unknown;
 }
 
 export interface ListConversationsQuery {
+  /** Your key's own organization or one below it. Defaults to all of them. Any other is a 403 `ORG_ACCESS_DENIED`. */
+  organization_id?: string;
   project_id?: string;
   /**
    * RFC 3339 date-time or a YYYY-MM-DD date (read as midnight UTC). Filters on
@@ -4813,6 +4910,12 @@ export interface UpdateConversationRequest {
    * one unread.
    */
   read?: true;
+  /**
+   * `inactive` closes the conversation, `active` reopens it. A reply from the contact
+   * reopens it. Closing leaves tags and the unread count as they are. On a conversation
+   * whose contact opted out it is a 409 `CONTACT_OPTED_OUT` and nothing is applied.
+   */
+  status?: "active" | "inactive";
 }
 
 export interface ReplyToConversationRequest {
@@ -4831,6 +4934,22 @@ export interface ReplyToConversationRequest {
    * is a 400 `MEDIA_NOT_USABLE` and nothing is charged.
    */
   media_ids?: string[];
+  check_only?: false;
+}
+
+/** Checks the wording of a reply and sends nothing. */
+export interface CheckReplyRequest extends Omit<ReplyToConversationRequest, "check_only"> {
+  check_only: true;
+}
+
+/** The answer to a reply sent with `check_only: true`. */
+export interface CheckReplyResult {
+  conversation_id: string;
+  /**
+   * What to fix before you send, or an empty list. A reply can return `public_shortener`,
+   * `numeric_link`, `restricted_terms`, `spam_styling` and `unicode_characters`.
+   */
+  warnings: SendCheckWarning[];
 }
 
 /** 202 Accepted for POST /conversations/{id}/messages. */
@@ -4898,7 +5017,7 @@ export interface MessageStats {
 export interface GetMessageStatsQuery {
   /** Start date in YYYY-MM-DD format. Max 31-day range, no older than 180 days. */
   startDate: string;
-  /** End date in YYYY-MM-DD format. */
+  /** End date in YYYY-MM-DD format. Both dates are counted in full, in UTC. */
   endDate: string;
   organizationId?: string;
   brandId?: string;
@@ -4952,6 +5071,11 @@ export interface LedgerInitiatorUsage {
   initiatingOrganizationName?: string | null;
   usage?: Array<LedgerUsageLine & { date?: string }>;
   totalAmount?: number;
+  /**
+   * Signed sum of its usage lines only, in dollars: what this initiator spent. Payments
+   * and adjustments are left out.
+   */
+  usageAmount?: number;
   totalQuantity?: number;
   transactionCount?: number;
   [key: string]: unknown;
@@ -4964,6 +5088,8 @@ export interface LedgerUsageByInitiator {
   /** Sorted by totalAmount descending. */
   initiators?: LedgerInitiatorUsage[];
   totalAmount?: number;
+  /** Signed sum of usage only over every initiator, in dollars: charges less their refunds. */
+  usageAmount?: number;
   totalQuantity?: number;
   totalTransactionCount?: number;
   [key: string]: unknown;
@@ -5382,12 +5508,46 @@ export interface WebhookEndpoint {
   failing_since: string | null;
   /**
    * Why the platform switched the endpoint off. Currently only
-   * "consecutive_failures" (failing for 3 days with no successful delivery).
+   * "consecutive_failures" (deliveries kept failing for 3 days, over at least 3
+   * events, with no successful delivery).
    * Null otherwise, and cleared when the endpoint is re-enabled.
    */
   disabled_reason: 'consecutive_failures' | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface WebhookDelivery {
+  delivery_id: string;
+  /** The event, such as `message.replied`. */
+  event_type: string;
+  /** The event's `data.id`, as your endpoint received it. */
+  event_id: string;
+  /** `pending`: not delivered yet, and tried again. `failed`: given up on. */
+  status: "pending" | "delivered" | "failed";
+  /** The status code your endpoint answered with; null when it did not answer. */
+  http_status: number | null;
+  /** What your endpoint answered, or why it was not reached, cut to 500 characters. Null once delivered. */
+  error: string | null;
+  /** Tries so far. */
+  attempts: number;
+  created_at: string;
+  delivered_at: string | null;
+  /** When it was given up on. */
+  failed_at: string | null;
+  /** When the next try is due; null when none is. */
+  next_attempt_at: string | null;
+}
+
+/** What `getWebhookEndpoint` returns. */
+export interface WebhookEndpointWithDeliveries extends WebhookEndpoint {
+  /** Up to 100 from the last 7 days, newest first. Only with `deliveries`. */
+  recent_deliveries?: WebhookDelivery[];
+}
+
+export interface GetWebhookEndpointQuery {
+  /** Adds `recent_deliveries`: every recent delivery, or only the failed ones. */
+  deliveries?: "all" | "failed";
 }
 
 export interface ListWebhookEndpointsQuery {
@@ -5421,7 +5581,8 @@ export type WebhookEventType =
   | "campaign.status_changed"
   | "campaign_verify_request.status_changed"
   | "toll_free_verification.status_changed"
-  | "export.status_changed";
+  | "export.status_changed"
+  | "contact_list.status_changed";
 
 export interface CreateWebhookEndpointRequest {
   /**
@@ -5535,6 +5696,8 @@ export interface EmailSuppression {
 }
 
 export interface ListEmailSuppressionsQuery extends EmailPageQuery {
+  /** A sub-organization to read. Defaults to your key's own organization. Any other is a 403 `ORG_ACCESS_DENIED`. */
+  organization_id?: string;
   scope?: EmailSuppressionScope;
 }
 
@@ -5562,6 +5725,15 @@ export interface AddEmailSuppressionsResult {
   added: number;
   submitted: number;
   invalid: string[];
+  /**
+   * Addresses already suppressed for a reason this call did not replace: an entry made by
+   * hand never replaces an unsubscribe, a complaint or a bounce. They stay suppressed.
+   */
+  already_suppressed: Array<{
+    email: string;
+    /** The reason on record. */
+    reason: string;
+  }>;
   [key: string]: unknown;
 }
 
@@ -6349,7 +6521,7 @@ export interface EmailCampaignReport {
     id: string;
     /** Destination. */
     url: string;
-    /** The link's text. */
+    /** A name for the link. No link is given one today, so it is null: use `url`. */
     label: string | null;
     is_donation_link: boolean;
     /** Every click. */
@@ -6481,7 +6653,7 @@ export interface ProjectAiFields {
 // ---------------------------------------------------------------------------
 
 export interface GetProjectReportQuery {
-  /** Comma-separated: `insights`, `variants`, `links`, `timeline`. Defaults to `insights,variants`. */
+  /** Comma-separated: `insights`, `variants`, `links`, `timeline`, `errors`. Defaults to `insights,variants`. */
   sections?: string;
 }
 
@@ -6541,6 +6713,27 @@ export interface ProjectReportHour {
   replies: number;
 }
 
+/** Why messages failed, by delivery error code. */
+export interface ProjectReportErrors {
+  /** Messages that failed. */
+  total_failed: number;
+  codes: Array<{
+    /** The delivery error code, as in `error_code` on a message. */
+    code: string;
+    /** Its short name, for showing to people. */
+    label: string;
+    description: string;
+    /** The kind of failure. */
+    category: string;
+    /** Messages that failed with it. */
+    count: number;
+    /** Its share of the failed messages, 0 to 100. */
+    percentage: number;
+  }>;
+  /** Failed messages with a code that is not in the list of known codes. */
+  unknown_code_count: number;
+}
+
 export interface ProjectReport {
   project_id: string;
   /** What people replied, by reaction and by issue. */
@@ -6549,8 +6742,17 @@ export interface ProjectReport {
   variants?: ProjectVariantStats[] | null;
   /** Clicks on tracked links. Only with `sections` naming `links`. */
   links?: ProjectReportLinks;
-  /** Messages by the hour, oldest first; null once the project is over 180 days old. Only with `sections` naming `timeline`. */
+  /**
+   * Messages by the hour over the last 180 days, oldest first; null once the project
+   * finished, or sent its last text, more than 180 days ago. Only with `sections` naming
+   * `timeline`.
+   */
   timeline?: ProjectReportHour[] | null;
+  /**
+   * Null when the project had failures but the messages that say why are archived with no
+   * saved summary. Only with `sections` naming `errors`.
+   */
+  errors?: ProjectReportErrors | null;
   [key: string]: unknown;
 }
 
@@ -6806,6 +7008,22 @@ export interface ExportStatusChangedPayload {
 }
 
 export type ExportStatusChangedEvent = WebhookEvent<'export.status_changed', ExportStatusChangedPayload>;
+
+/** Sent when the import of a contact list's phone numbers ends. `contact` is null. */
+export interface ContactListStatusChangedPayload {
+  list_id: string;
+  name: string;
+  status: 'ready' | 'failed';
+  /** Why it failed; null when `ready`. */
+  status_reason: string | null;
+  /** The `import` section `getContactList` returns. */
+  import: ContactListImportSection;
+}
+
+export type ContactListStatusChangedEvent = WebhookEvent<
+  'contact_list.status_changed',
+  ContactListStatusChangedPayload
+>;
 
 export type BrandStatusChangedEvent = WebhookEvent<'brand.status_changed', BrandStatusChangedPayload>;
 

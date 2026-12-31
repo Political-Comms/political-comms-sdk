@@ -15,6 +15,7 @@ import type {
   UpdateOrganizationRequest,
   UpdateWebhookEndpointRequest,
   WebhookEventType,
+  GetWebhookEndpointQuery,
 } from '@political-comms/sdk';
 import {
   choice,
@@ -35,7 +36,7 @@ const EVENT_TYPES = [
   'email.bounced', 'email.complained', 'email.unsubscribed', 'email.clicked', 'email.replied', 'email.sent',
   'email.failed', 'email.opened', 'contact_list.analyzed', 'draft.status_changed', 'conversation.status_changed',
   'brand.status_changed', 'campaign.status_changed', 'campaign_verify_request.status_changed',
-  'toll_free_verification.status_changed', 'export.status_changed',
+  'toll_free_verification.status_changed', 'export.status_changed', 'contact_list.status_changed',
 ] satisfies WebhookEventType[];
 
 const EXPORT_TYPES = ['project_results', 'ledger', 'email_recipients'] satisfies ExportType[];
@@ -274,7 +275,7 @@ export const ACCOUNT_RESOURCES: Resource[] = [
     about:
       'Outbound webhook endpoints and their delivery health: enabled, failing_since (start of the current run of ' +
       'failed deliveries, null while healthy), and disabled_reason ("consecutive_failures" when the platform ' +
-      'switched it off after 3 days without a successful delivery).',
+      'switched it off after 3 days of failures, over at least 3 events, without a successful delivery).',
     modes: {
       list: {
         summary: 'Endpoints, one page at a time.',
@@ -283,9 +284,15 @@ export const ACCOUNT_RESOURCES: Resource[] = [
       },
       detail: {
         summary: 'One endpoint: URL, subscribed event types, and health. The signing secret is never returned.',
-        input: { id: idParam },
+        details:
+          'deliveries adds recent_deliveries: up to 100 from the last 7 days, newest first, each with its event, ' +
+          'status (pending, delivered or failed), http_status and error.',
+        input: {
+          id: idParam,
+          deliveries: choice(['all', 'failed'], 'Add the recent deliveries, or only the failed ones'),
+        } satisfies Fields<GetWebhookEndpointQuery> & { id: object },
         required: ['id'],
-        run: (client, args) => client.getWebhookEndpoint(s(args, 'id')),
+        run: (client, args) => client.getWebhookEndpoint(s(args, 'id'), bodyOf(args)),
       },
     },
   },
@@ -300,7 +307,7 @@ export const ACCOUNT_RESOURCES: Resource[] = [
         details:
           'Tell the user to store secret now, as their server needs it to check signatures; no later read returns ' +
           'it. If the response is lost, a repeat with the same name is a 409: find the endpoint and use ' +
-          'rotate_secret.',
+          'rotate_secret. The key needs public:read as well as public:write, here and for update.',
         input: { organization_id: orgDefault, ...endpointFields } satisfies Fields<CreateWebhookEndpointRequest>,
         required: ['name', 'url'],
         run: (client, args) => client.createWebhookEndpoint(bodyOf(args)),

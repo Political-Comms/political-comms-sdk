@@ -318,7 +318,7 @@ describe('commands', () => {
   it('projects test maps --phone flags to test_contacts', async () => {
     const client = makeClient();
     const { io } = makeIO();
-    const code = await main(['projects', 'test', 'proj_1', '--phone', '+15555550100'], deps(client, io));
+    const code = await main(['projects', 'test', 'proj_1', '--phone', '+15555550100', '--yes'], deps(client, io));
     expect(code).toBe(0);
     expect(client.testProject).toHaveBeenCalledWith('proj_1', {
       test_contacts: [{ phone: '+15555550100' }],
@@ -340,7 +340,7 @@ describe('commands', () => {
     });
     const { io, out } = makeIO();
     const code = await main(
-      ['projects', 'test', 'proj_1', '--phone', '+15555550100', '--phone', '+15555550101'],
+      ['projects', 'test', 'proj_1', '--phone', '+15555550100', '--phone', '+15555550101', '--yes'],
       deps(client, io),
     );
     expect(code).toBe(0);
@@ -354,7 +354,7 @@ describe('commands', () => {
     const { io } = makeIO();
     const code = await main(
       [
-        'projects', 'test', 'proj_1',
+        'projects', 'test', 'proj_1', '--yes',
         '--phone', '+15555550100',
         '--phone', '+15555550101',
         '--set', 'first_name=Alex',
@@ -375,7 +375,7 @@ describe('commands', () => {
     const client = makeClient();
     const { io } = makeIO();
     const code = await main(
-      ['projects', 'test', 'proj_1', '--phone', '+15555550100', '--set', 'first_name=Alex', '--set', 'first_name=Sam'],
+      ['projects', 'test', 'proj_1', '--phone', '+15555550100', '--set', 'first_name=Alex', '--set', 'first_name=Sam', '--yes'],
       deps(client, io),
     );
     expect(code).toBe(0);
@@ -589,7 +589,7 @@ describe('commands', () => {
   it('contact-lists delete calls deleteContactList and confirms', async () => {
     const client = makeClient();
     const { io, out } = makeIO();
-    const code = await main(['contact-lists', 'delete', 'cl_1'], deps(client, io));
+    const code = await main(['contact-lists', 'delete', 'cl_1', '--yes'], deps(client, io));
     expect(code).toBe(0);
     expect(client.deleteContactList).toHaveBeenCalledWith('cl_1');
     expect(out[0]).toBe('Deleted contact list Voters.');
@@ -637,7 +637,7 @@ describe('commands', () => {
   it('media delete calls deleteMedia and confirms', async () => {
     const client = makeClient();
     const { io, out } = makeIO();
-    const code = await main(['media', 'delete', 'media_1'], deps(client, io));
+    const code = await main(['media', 'delete', 'media_1', '--yes'], deps(client, io));
     expect(code).toBe(0);
     expect(client.deleteMedia).toHaveBeenCalledWith('media_1');
     expect(out[0]).toBe('Deleted media rally-photo.jpg.');
@@ -743,7 +743,7 @@ describe('commands', () => {
     const client = makeClient();
     const { io, out } = makeIO();
     const code = await main(
-      ['conversations', 'reply', 'conv_1', '--text', 'Thanks for reaching out'],
+      ['conversations', 'reply', 'conv_1', '--text', 'Thanks for reaching out', '--yes'],
       deps(client, io),
     );
     expect(code).toBe(0);
@@ -751,10 +751,59 @@ describe('commands', () => {
     expect(out[0]).toBe('Sent reply msg_2 in conversation conv_1.');
   });
 
+  it.each([
+    ['media delete', ['media_1'], 'deleteMedia'],
+    ['tags delete', ['tag_1'], 'deleteTag'],
+    ['contact-lists delete', ['cl_1'], 'deleteContactList'],
+    ['projects test', ['proj_1', '--phone', '+15555550100'], 'testProject'],
+    ['drafts approve', ['d_1', '--updated-at', '2026-12-26T15:04:09.000Z'], 'approveDraft'],
+    ['conversations reply', ['conv_1', '--text', 'Hi'], 'replyToConversation'],
+  ] as const)('%s runs only with --yes', async (name, words, method) => {
+    const client = makeClient();
+    const { io, err } = makeIO();
+    expect(await main([...name.split(' '), ...words], deps(client, io))).toBe(2);
+    expect(err[0]).toMatch(new RegExp(`^${name} (deletes|sends).*Add --yes to run it\\.$`));
+    expect(client[method]).not.toHaveBeenCalled();
+    expect(await main([...name.split(' '), ...words, '--yes'], deps(client, io))).toBe(0);
+    expect(client[method]).toHaveBeenCalledTimes(1);
+  });
+
+  it('conversations reply --check-only prints the warnings and needs no --yes', async () => {
+    const warning = { code: 'public_shortener', severity: 'high', message: 'Uses bit.ly.', fix: 'Use the full link.' };
+    const client = makeClient({ replyToConversation: vi.fn(() => ok({ conversation_id: 'conv_1', warnings: [warning] })) });
+    const { io, out } = makeIO();
+    expect(await main(['conversations', 'reply', 'conv_1', '--text', 'Hi', '--check-only'], deps(client, io))).toBe(0);
+    expect(client.replyToConversation).toHaveBeenCalledWith('conv_1', { text: 'Hi', check_only: true });
+    expect(out).toEqual(['[high] public_shortener: Uses bit.ly. Fix: Use the full link.']);
+  });
+
+  it('webhooks endpoints get --deliveries lists them, and refuses another value', async () => {
+    const delivery = { event_type: 'message.replied', status: 'failed', http_status: 500, attempts: 4, error: 'Oops' };
+    const client = makeClient({
+      getWebhookEndpoint: vi.fn(() => ok({ id: 'ep_1', event_types: ['message.replied'], recent_deliveries: [delivery] })),
+    });
+    const { io, out } = makeIO();
+    expect(await main(['webhooks', 'endpoints', 'get', 'ep_1', '--deliveries', 'failed'], deps(client, io))).toBe(0);
+    expect(client.getWebhookEndpoint).toHaveBeenCalledWith('ep_1', { deliveries: 'failed' });
+    expect(out.join('\n')).toContain('Oops');
+    expect(await main(['webhooks', 'endpoints', 'get', 'ep_1', '--deliveries', 'some'], deps(client, io))).toBe(2);
+    expect(client.getWebhookEndpoint).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [['conversations', 'list'], 'listConversations'],
+    [['email', 'suppressions', 'list'], 'listEmailSuppressions'],
+  ] as const)('%j takes --organization-id', async (words, method) => {
+    const client = makeClient({ [method]: vi.fn(() => ok({ data: [], has_more: false, next_cursor: null })) });
+    const { io } = makeIO();
+    expect(await main([...words, '--organization-id', 'org_2'], deps(client, io))).toBe(0);
+    expect(client[method]).toHaveBeenCalledWith(expect.objectContaining({ organization_id: 'org_2' }));
+  });
+
   it('conversations reply sends a media id with no text', async () => {
     const client = makeClient();
     const { io } = makeIO();
-    const code = await main(['conversations', 'reply', 'conv_1', '--media-id', 'media_1'], deps(client, io));
+    const code = await main(['conversations', 'reply', 'conv_1', '--media-id', 'media_1', '--yes'], deps(client, io));
     expect(code).toBe(0);
     expect(client.replyToConversation).toHaveBeenCalledWith('conv_1', { media_ids: ['media_1'] });
   });
@@ -1001,7 +1050,7 @@ describe('tags commands', () => {
   it('delete calls deleteTag', async () => {
     const client = makeClient();
     const { io, out } = makeIO();
-    const code = await main(['tags', 'delete', 'tag_1'], deps(client, io));
+    const code = await main(['tags', 'delete', 'tag_1', '--yes'], deps(client, io));
 
     expect(code).toBe(0);
     expect(client.deleteTag).toHaveBeenCalledWith('tag_1');
@@ -1015,7 +1064,7 @@ describe('tags commands', () => {
       ),
     });
     const { io, err } = makeIO();
-    const code = await main(['tags', 'delete', 'tag_1'], deps(client, io));
+    const code = await main(['tags', 'delete', 'tag_1', '--yes'], deps(client, io));
 
     expect(code).toBe(1);
     expect(err.join('\n')).toContain('TAG_IN_USE');
@@ -1418,7 +1467,7 @@ describe('drafts, generate, and projects report', () => {
     expect(submit.client.submitDraft).toHaveBeenCalledWith(
       expect.objectContaining({ conversation_id: 'c_1', text: 'Hi', model: 'ours' }),
     );
-    const approve = await run(['drafts', 'approve', 'd_1', '--updated-at', '2026-12-26T15:04:09.000Z', '--text', 'Hello']);
+    const approve = await run(['drafts', 'approve', 'd_1', '--updated-at', '2026-12-26T15:04:09.000Z', '--text', 'Hello', '--yes']);
     expect(approve.client.approveDraft).toHaveBeenCalledWith('d_1', { updated_at: '2026-12-26T15:04:09.000Z', text: 'Hello' });
     expect(approve.out.join('\n')).toContain('msg_9');
     const blind = await run(['drafts', 'approve', 'd_1']);
@@ -1443,7 +1492,7 @@ describe('drafts, generate, and projects report', () => {
       ),
     });
     const { io, out } = makeIO();
-    await main(['projects', 'test', 'proj_1', '--phone', '+12025550141'], { createClient: () => client, io });
+    await main(['projects', 'test', 'proj_1', '--phone', '+12025550141', '--yes'], { createClient: () => client, io });
     expect(out.join('\n')).toContain('Queued 2 test message(s)');
   });
 

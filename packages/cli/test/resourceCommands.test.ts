@@ -282,6 +282,21 @@ describe('money', () => {
     expect(result.calls).toEqual([['createDomain', [{ ...purchase, expected_total: '12.00' }, { idempotencyKey: 'k_2' }]]]);
   });
 
+  it('lists ended campaigns, and closes a conversation', async () => {
+    expect((await run(['campaigns', 'list', '--ended'], [])).calls).toEqual([['listCampaigns', [{ ended: true }]]]);
+    const update = ['conversations', 'update', 'cv_1', '--status'];
+    expect((await run([...update, 'inactive'])).calls).toEqual([['updateConversation', ['cv_1', { status: 'inactive' }]]]);
+    const refused = await run([...update, 'closed']);
+    expect(refused.code).toBe(2);
+    expect(refused.calls).toEqual([]);
+  });
+
+  it('prints the warnings of an added link domain', async () => {
+    const added = { ...DOMAIN, warnings: [{ code: 'young_domain', domain: 'example.org', message: 'Registered 3 days ago.' }] };
+    const result = await run(['domains', 'create', ...file, '--yes'], added);
+    expect(result.out).toContain('Warning: Registered 3 days ago.');
+  });
+
   it('prices a domain without --yes or a key, and says nothing was bought', async () => {
     const quote = { domain: 'example.org', status: 'quote', total: '12.00' };
     const result = await run(['domains', 'create', '--data-file', check], quote);

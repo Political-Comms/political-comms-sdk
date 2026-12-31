@@ -4,7 +4,7 @@ from ._client import PoliticalCommsClient, RateLimitState
 from ._errors import PoliticalCommsError
 from ._webhooks import verify_webhook_signature
 
-__version__ = "0.33.1"
+__version__ = "0.34.0"
 
 __all__ = [
     "PoliticalCommsClient",

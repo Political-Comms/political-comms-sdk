@@ -354,6 +354,13 @@ client.reply_to_conversation(
 # Reply with media (image, video, contact card, PDF or calendar invite) from the media library (one flat-rate MMS).
 client.reply_to_conversation(conversation_id, "Here is the flyer", media_ids=[media_id])
 
+# Check the wording first: sends nothing and is free.
+check = client.reply_to_conversation(conversation_id, "Thanks for reaching out!", check_only=True)
+print(check["data"]["warnings"])
+
+# Close it; a reply from the contact reopens it. status="active" reopens it yourself.
+client.update_conversation(conversation_id, status="inactive")
+
 # Recover inbound messages missed while a webhook endpoint was down.
 page = client.list_conversations(updated_since=last_seen_at)["data"]
 for conversation in page["data"]:
@@ -416,11 +423,14 @@ domain can use. Opt-outs and unsubscribes always apply. `import_contact_list` ca
 endpoints of your organization. The signing `secret` is returned only by create and rotate, so
 store it then. `failing_since` is the start of the current run of failed deliveries (`None`
 while healthy), and `disabled_reason` is `"consecutive_failures"` when the platform switched an
-endpoint off after 3 days with no successful delivery. The list is keyset paginated: page until
-`next_cursor` is `None`. Reading needs the `public:read` permission.
+endpoint off after 3 days of failures, over at least 3 events, with no successful delivery.
+`get_webhook_endpoint(id, deliveries="failed")` adds its failed deliveries of the last 7 days. The list is keyset paginated: page until
+`next_cursor` is `None`. Reading needs the `public:read` permission, and creating or updating
+needs it beside `public:write`.
 
 Besides the message, link, email, contact list, draft and conversation events, an endpoint can
-subscribe to `brand.status_changed`, `campaign.status_changed`,
+subscribe to `contact_list.status_changed` (the import of a list's phone numbers ended),
+`brand.status_changed`, `campaign.status_changed`,
 `campaign_verify_request.status_changed`, `toll_free_verification.status_changed` and
 `export.status_changed` (no download link in the event: call `get_export` for one).
 
@@ -492,8 +502,8 @@ client.submit_draft("conv_123", "Polls are open 7 to 8.", model="our-assistant")
 # Text written on request; nothing is stored or sent.
 written = client.create_generation("broadcast", goal="Get supporters to vote early", protocol="sms")["data"]
 
-# An email can take minutes: build the client with timeout=150. On 409 IDEMPOTENCY_CONFLICT,
-# repeat the same call with the same key.
+# An email request waits about 40 seconds: build the client with timeout=60. On 409
+# IDEMPOTENCY_CONFLICT it is still being written: repeat the same call with the same key.
 email = client.create_generation(
     "email_template", brief="Invite supporters to early voting", idempotency_key="email-2026-12-28-a"
 )["data"]
@@ -562,7 +572,9 @@ plan; a later pause cancels it). Resume clears any pause reason, but if the caus
 the platform pauses it again. Only `api`, `manual`, and `provider_refused` pauses wait for a
 person; the rest resume on their own once the cause clears. Resume raises `409 SENDING_PAUSED`
 while sending is suspended and `409 EMAIL_CAMPAIGN_TEST_REQUIRED` when content changed during
-the pause (send a test with `test_email_campaign`, then resume).
+the pause (send a test with `test_email_campaign`, then resume). When that edit also cleared an
+approval it raises `409 EMAIL_CAMPAIGN_APPROVAL_REQUIRED`: call `approve_email_campaign`, then
+resume.
 
 ```python
 client.pause_email_campaign(campaign_id)
@@ -651,7 +663,7 @@ Configure the retry budget with `max_retries` (retries after the first attempt, 
 client = PoliticalCommsClient(max_retries=2)
 ```
 
-Every `POST` and `PATCH` request carries an `Idempotency-Key` header (a random UUID) so retries are safe; the API returns the cached first response when a key is replayed. `DELETE` requests send the header only when you supply a key. Supply your own key per call when you need cross-process deduplication:
+Every `POST` and `PATCH` request carries an `Idempotency-Key` header (a random UUID) so retries are safe; the API returns the cached first response when a key is replayed. A key used before with a different body is a 422 `IDEMPOTENCY_MISMATCH`, and one that is not 16 to 200 printable ASCII characters a 422 `IDEMPOTENCY_KEY_INVALID`; nothing is done. `DELETE` requests send the header only when you supply a key. Supply your own key per call when you need cross-process deduplication:
 
 ```python
 client.create_project(..., idempotency_key="send-2026-11-03-wave-1")

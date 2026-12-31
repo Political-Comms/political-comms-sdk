@@ -28,6 +28,7 @@ import type {
   ReplyReaction,
   ProjectSurveyResults,
   ScheduleTimezone,
+  SendCheckWarning,
   SkipDay,
   SurveyQuestionInput,
   TagActivityEvent,
@@ -243,12 +244,13 @@ Commands:
                                    never block a send)
   projects stats <id>              Show delivery and engagement stats
   projects report <id>             Reply insights and A/B test figures
-                                   (--sections insights,variants)
+                                   (--sections insights,variants,links,timeline,
+                                   errors; default insights,variants)
   projects survey-results <id>     Show survey results (survey projects only)
   projects create                  Create a project (see create flags)
-  projects test <id>               Send a test message (--phone, repeatable;
-                                   --set tag=value, repeatable); lists any
-                                   opted-out numbers it skipped
+  projects test <id>               Send a real, charged test message (--phone,
+                                   repeatable; --set tag=value, repeatable;
+                                   --yes); lists any opted-out numbers it skipped
   projects schedule <id>           Schedule a send (--send-at, --timezone,
                                    [--daily-cap-bypass])
   projects unschedule <id>         Remove a schedule
@@ -262,14 +264,16 @@ Commands:
                                    default text)
   contact-lists get <id>           Show one contact list
   contact-lists download <id>      Print a contact list CSV (--type original|analyzed)
-  contact-lists delete <id>        Delete an unused contact list (phones and emails)
+  contact-lists delete <id>        Delete an unused contact list (phones and
+                                   emails; --yes)
   tags list                        List tags and the live triggers listening
                                    for each ([--organization-id])
   tags create                      Create a manual tag (--name) or an activity
                                    tag (--activity donated|clicked|responded|sent,
                                    [--within-days 1-365])
   tags rename <id>                 Rename a manual tag (--name)
-  tags delete <id>                 Delete a tag (refused while a live send uses it)
+  tags delete <id>                 Delete a tag (refused while a live send uses
+                                   it; --yes)
   tags add <id> | --name <name>    Tag contacts: --identifier <phone|email>,
                                    repeatable, or one --contact-list-id (runs
                                    in the background: prints the job id, and
@@ -284,13 +288,15 @@ Commands:
   tags remove <id> | --name <name> Untag contacts (same source flags as tags
                                    add; --name never creates a tag)
   conversations list               List conversations with an inbound message
-                                   (--project, --since, --include-test,
-                                   --limit, --cursor)
+                                   (--project, --organization-id, --since,
+                                   --include-test, --limit, --cursor)
   conversations get <id>           Show one conversation
   conversations messages <id>      List messages in a conversation
                                    (--limit, --cursor)
-  conversations reply <id>         Send a real reply in a conversation
-                                   (--text and/or --media-id, one required)
+  conversations reply <id>         Send a real, charged reply in a conversation
+                                   (--text and/or --media-id, one required;
+                                   --yes). --check-only checks the wording and
+                                   sends nothing; it needs no --yes
   drafts list                      AI replies, newest first (--status
                                    pending|approved|sent|rejected, --project,
                                    --conversation, --organization-id, --limit,
@@ -302,8 +308,9 @@ Commands:
                                    [--model <label>])
   drafts approve <id>              Approve a draft: sends a real, charged text
                                    (--updated-at <the value you read with the
-                                   draft>; [--text] replaces the wording). A
-                                   draft rewritten since then is not sent
+                                   draft>; [--text] replaces the wording;
+                                   --yes). A draft rewritten since then is not
+                                   sent
   drafts reject <id>               Dismiss a draft; it is never sent
   generate broadcast               Write broadcast texts, charged one AI reply
                                    (--goal, --protocol, [--context,
@@ -318,7 +325,7 @@ Commands:
                                    same command again with the same key
   media list                       List media files
   media get <id>                   Show one media file
-  media delete <id>                Delete an unused media file
+  media delete <id>                Delete an unused media file (--yes)
   media create-contact-card        Build a contact card (.vcf) and save it to media
                                    (--phone "+15551234567:cell|work|home",
                                    repeatable, 1 to 3; --first-name, --last-name,
@@ -331,7 +338,8 @@ Commands:
   stats messages                   Message stats (--from, --to; default last 30 days)
   usage                            Billing usage (--from, --to; default last 30 days)
   webhooks endpoints list          List webhook endpoints (--limit, --cursor)
-  webhooks endpoints get <id>      Show one webhook endpoint
+  webhooks endpoints get <id>      Show one webhook endpoint (--deliveries
+                                   all|failed adds its recent deliveries)
   email domains list               List email sending domains
   email senders list               List email sender identities
   email suppressions list          List email suppressions (--scope)
@@ -355,8 +363,9 @@ Commands marked --yes spend money, send something, or delete. They do nothing
 without it.
 
 Filters on existing lists:
-  --organization-id                email domains, senders, campaigns, templates
-                                   and webhooks endpoints list
+  --organization-id                email domains, senders, suppressions,
+                                   campaigns, templates and webhooks endpoints
+                                   list
   --reply-reaction, --reply-issue, --reply-leaning
                                    conversations list
 
@@ -531,6 +540,9 @@ const PARSE_OPTIONS = {
   'add-tag': { type: 'string', multiple: true },
   'remove-tag': { type: 'string', multiple: true },
   'mark-read': { type: 'boolean' },
+  'check-only': { type: 'boolean' },
+  ended: { type: 'boolean' },
+  deliveries: { type: 'string' },
   'reply-reaction': { type: 'string' },
   'reply-issue': { type: 'string' },
   'reply-leaning': { type: 'string' },
@@ -693,6 +705,7 @@ async function dispatch(client: CliClient, positionals: string[], flags: Flags, 
       }
       if (sub === 'delete') {
         const id = requireArg(arg, 'contact-lists delete <id>');
+        requireYes(flags, 'contact-lists delete', 'deletes the contact list, its phones and its emails');
         const result = await client.deleteContactList(id);
         if (flags.json) return printJson(io, result);
         io.out(`Deleted contact list ${str(result.data?.name) || id}.`);
@@ -755,6 +768,7 @@ async function dispatch(client: CliClient, positionals: string[], flags: Flags, 
       }
       if (sub === 'delete') {
         const id = requireArg(arg, 'media delete <id>');
+        requireYes(flags, 'media delete', 'deletes the media file');
         const result = await client.deleteMedia(id);
         if (flags.json) return printJson(io, result);
         io.out(`Deleted media ${str(result.data?.name) || id}.`);
@@ -837,9 +851,28 @@ async function webhooksCommand(
 
   if (arg === 'get') {
     const id = requireArg(arg2, 'webhooks endpoints get <id>');
-    const result = await client.getWebhookEndpoint(id);
+    const { deliveries } = flags;
+    if (deliveries !== undefined && deliveries !== 'all' && deliveries !== 'failed') {
+      throw new UsageError('webhooks endpoints get --deliveries must be all or failed.');
+    }
+    const result = await client.getWebhookEndpoint(id, deliveries && { deliveries });
     if (flags.json) return printJson(io, result);
-    io.out(kv({ ...result.data, event_types: result.data?.event_types?.join(',') }));
+    const { recent_deliveries: recent, ...endpoint } = result.data;
+    io.out(kv({ ...endpoint, event_types: endpoint.event_types.join(',') }));
+    if (recent) {
+      io.out('');
+      io.out('Recent deliveries:');
+      io.out(
+        table(recent, [
+          { key: 'created_at', header: 'CREATED' },
+          { key: 'event_type', header: 'EVENT' },
+          { key: 'status', header: 'STATUS' },
+          { key: 'http_status', header: 'HTTP' },
+          { key: 'attempts', header: 'ATTEMPTS' },
+          { key: 'error', header: 'ERROR' },
+        ]),
+      );
+    }
     return 0;
   }
 
@@ -929,6 +962,7 @@ async function emailCommand(
       const result = await client.listEmailSuppressions({
         limit,
         scope: flags.scope as 'org' | 'identity' | 'domain' | undefined,
+        organization_id: flags['organization-id'],
       });
       if (flags.json) return printJson(io, result);
       io.out(
@@ -1155,10 +1189,7 @@ async function projectsCommand(
       });
       if (flags.json) return printJson(io, result);
       const { warnings, send_time_hint } = result.data;
-      if (warnings.length === 0) io.out('No warnings.');
-      for (const w of warnings) {
-        io.out(`${w.severity ? `[${w.severity}] ` : ''}${w.code}: ${w.message} Fix: ${w.fix}`);
-      }
+      printWarnings(io, warnings);
       if (send_time_hint) io.out(`Timing: ${send_time_hint.message}`);
       return 0;
     }
@@ -1175,6 +1206,7 @@ async function projectsCommand(
       const phones = flags.phone ?? [];
       if (phones.length === 0) throw new UsageError('projects test requires at least one --phone');
       const mergeValues = parseMergeValues(flags.set);
+      requireYes(flags, 'projects test', 'sends real, charged texts');
       const result = await client.testProject(id, {
         test_contacts: phones.map((phone) => (mergeValues ? { phone, merge_values: mergeValues } : { phone })),
       });
@@ -1523,6 +1555,7 @@ async function tagsCommand(
 
     case 'delete': {
       const id = requireArg(arg, 'tags delete <id>');
+      requireYes(flags, 'tags delete', 'deletes the tag and takes it off every contact');
       const result = await client.deleteTag(id);
       if (flags.json) return printJson(io, result);
       io.out(`Deleted tag ${id}.`);
@@ -1616,6 +1649,7 @@ async function conversationsCommand(
   switch (sub) {
     case 'list': {
       const result = await client.listConversations({
+        organization_id: flags['organization-id'],
         project_id: flags.project,
         updated_since: flags.since,
         include_test: flags['include-test'],
@@ -1667,10 +1701,18 @@ async function conversationsCommand(
       if (!flags.text?.trim() && mediaIds.length === 0) {
         throw new UsageError('conversations reply requires --text "<text>" or --media-id <id>');
       }
-      const result = await client.replyToConversation(id, {
+      const reply = {
         ...(flags.text ? { text: flags.text } : {}),
         ...(mediaIds.length ? { media_ids: mediaIds } : {}),
-      });
+      };
+      if (flags['check-only']) {
+        const check = await client.replyToConversation(id, { ...reply, check_only: true });
+        if (flags.json) return printJson(io, check);
+        printWarnings(io, check.data.warnings);
+        return 0;
+      }
+      requireYes(flags, 'conversations reply', 'sends a real, charged text');
+      const result = await client.replyToConversation(id, reply);
       if (flags.json) return printJson(io, result);
       io.out(`Sent reply ${str(result.data?.message_id)} in conversation ${id}.`);
       return 0;
@@ -1734,8 +1776,10 @@ async function draftsCommand(
     return 0;
   }
   if (sub === 'approve') {
+    const updatedAt = requireFlag(flags['updated-at'], '--updated-at');
+    requireYes(flags, 'drafts approve', 'sends a real, charged text');
     const result = await client.approveDraft(id, {
-      updated_at: requireFlag(flags['updated-at'], '--updated-at'),
+      updated_at: updatedAt,
       ...(flags.text && { text: flags.text }),
     });
     if (flags.json) return printJson(io, result);
@@ -1837,10 +1881,20 @@ async function resourceCommand(
   const command = RESOURCE_COMMANDS[name]!;
   const id = command.takesId ? requireArg(positionals[size], `${name} <id>`) : '';
   const confirm = typeof command.yes === 'function' ? command.yes(flags) : command.yes;
-  if (confirm && !flags.yes) {
-    throw new UsageError(`${name} ${confirm}. Add --yes to run it.`);
-  }
+  if (confirm) requireYes(flags, name, confirm);
   return command.run({ client, id, flags, io });
+}
+
+/** `what` completes the sentence that starts with the command's name. */
+function requireYes(flags: Flags, name: string, what: string): void {
+  if (!flags.yes) throw new UsageError(`${name} ${what}. Add --yes to run it.`);
+}
+
+function printWarnings(io: CliIO, warnings: SendCheckWarning[]): void {
+  if (warnings.length === 0) io.out('No warnings.');
+  for (const w of warnings) {
+    io.out(`${w.severity ? `[${w.severity}] ` : ''}${w.code}: ${w.message} Fix: ${w.fix}`);
+  }
 }
 
 async function mediaCreateCommand(

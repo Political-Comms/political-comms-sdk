@@ -41,7 +41,8 @@ projects get <id>                Show one project
 projects stats <id>              Show delivery and engagement stats
 projects survey-results <id>     Show survey results (survey projects only)
 projects report <id>             Reply insights and A/B test figures
-                                 (--sections insights,variants)
+                                 (--sections insights,variants,links,timeline,
+                                 errors; default insights,variants)
 projects recipients <id>         List who a project sent to (--status, --search, --tag-id)
 projects send-check <id>         Advisory warnings and send-time hint (--send-at, --timezone)
 projects create                  Create a project (--contact-list-id and/or
@@ -55,7 +56,8 @@ projects create                  Create a project (--contact-list-id and/or
                                  --ai-responses, --ai-auto-send,
                                  --ai-reply-limit, --ai-disclosure, --goal,
                                  --context)
-projects test <id>               Send a test message (--phone, repeatable)
+projects test <id>               Send a real, charged test message (--phone,
+                                 repeatable; --yes)
 projects schedule <id>           Schedule a send (--send-at, --timezone)
 projects unschedule <id>         Remove a schedule
 projects pause <id>              Pause a running or scheduled send ([--reason])
@@ -69,14 +71,16 @@ contact-lists list               List contact lists (--channel text|email|all;
 contact-lists get <id>           Show one contact list (and why its import
                                  failed, when it did)
 contact-lists download <id>      Print a contact list CSV (--type original|analyzed)
-contact-lists delete <id>        Delete an unused contact list (phones and emails)
+contact-lists delete <id>        Delete an unused contact list (phones and
+                                 emails; --yes)
 tags list                        List tags and the live triggers listening
                                  for each ([--organization-id])
 tags create                      Create a manual tag (--name) or an activity
                                  tag (--activity donated|clicked|responded|sent,
                                  [--within-days 1-365])
 tags rename <id>                 Rename a manual tag (--name)
-tags delete <id>                 Delete a tag (refused while a live send uses it)
+tags delete <id>                 Delete a tag (refused while a live send uses
+                                 it; --yes)
 tags add <id> | --name <name>    Tag contacts: --identifier <phone|email>,
                                  repeatable, or one --contact-list-id (runs
                                  in the background: prints the job id, and
@@ -89,10 +93,13 @@ tags add <id> | --name <name>    Tag contacts: --identifier <phone|email>,
 tags remove <id> | --name <name> Untag contacts (same source flags as tags
                                  add; --name never creates a tag)
 conversations list               List conversations with an inbound message
-                                  (--project, --since, --include-test)
+                                 (--project, --organization-id, --since,
+                                 --include-test)
 conversations get <id>           Show one conversation
 conversations messages <id>      List messages in a conversation
-conversations reply <id>         Send a real reply (--text and/or --media-id, one required)
+conversations reply <id>         Send a real, charged reply (--text and/or
+                                 --media-id, one required; --yes). --check-only
+                                 checks the wording and sends nothing
 drafts list                      AI replies, newest first (--status, --project,
                                  --conversation, --limit, --cursor)
 drafts get <id>                  Show one draft and its record
@@ -100,7 +107,7 @@ drafts submit                    Submit a reply your own AI wrote (--conversatio
                                  --text); nothing is sent until approved
 drafts approve <id>              Approve and SEND a real, charged text
                                  (--updated-at <the value you read with the
-                                 draft>; [--text] replaces the wording)
+                                 draft>; [--text] replaces the wording; --yes)
 drafts reject <id>               Dismiss a draft
 generate broadcast               Write broadcast texts (--goal, --protocol);
                                  charged one AI reply, nothing is sent
@@ -111,7 +118,7 @@ generate email-template          Write or revise an email, charged one email dra
                                  --organization-id, --idempotency-key])
 media list                       List media files
 media get <id>                   Show one media file
-media delete <id>                Delete an unused media file
+media delete <id>                Delete an unused media file (--yes)
 media create-contact-card        Build a contact card (--phone "+15551234567:cell|work|home", repeatable, 1 to 3;
                                  --first-name, --last-name, --organization, --title, --email, --url, --photo-media-id)
 media create-calendar-invite     Build a calendar invite (--title, --starts-at, --ends-at with an offset or Z;
@@ -119,7 +126,8 @@ media create-calendar-invite     Build a calendar invite (--title, --starts-at, 
 stats messages                   Message stats (--from, --to; default last 30 days)
 usage                            Billing usage (--from, --to; default last 30 days)
 webhooks endpoints list          List webhook endpoints (--limit, --cursor)
-webhooks endpoints get <id>      Show one webhook endpoint
+webhooks endpoints get <id>      Show one webhook endpoint (--deliveries
+                                 all|failed adds its recent deliveries)
 email domains list               List email sending domains
 email senders list               List email sender identities
 email suppressions list          List email suppressions (--scope)
@@ -199,8 +207,9 @@ projects reject <id>             Send a project awaiting approval back to
                                  testing ([--reason])
 projects delete <id>             Delete a project; messages still waiting are
                                  not sent (--yes)
-conversations update <id>        Tag or mark read (--add-tag, --remove-tag,
-                                 repeatable; --mark-read)
+conversations update <id>        Tag, mark read, close or reopen (--add-tag,
+                                 --remove-tag, repeatable; --mark-read;
+                                 --status active|inactive)
 contact-lists members <id>       List the contacts on a list (--channel
                                  text|email, --limit, --cursor)
 uploads create                   Get a one-time URL to upload a contact file
@@ -303,7 +312,7 @@ they exit 2 and send no request.
 ### Adding funds and buying a domain
 
 Both require `--idempotency-key <key>`, a value you choose; the CLI never makes one
-for you. After a timeout or an unconfirmed answer, run the same command again with
+for you. A key is 16 to 200 printable characters. After a timeout or an unconfirmed answer, run the same command again with
 the same key, unchanged, so you are not charged twice.
 
 ```bash
@@ -315,7 +324,7 @@ political-comms domains create --data-file domain.json
 
 # Add the quoted total to the file to buy
 echo '{"domain":"example.org","purchase":true,"uses":{"email":true},"expected_total":"12.00"}' > domain.json
-political-comms domains create --data-file domain.json --idempotency-key buy-example-org --yes
+political-comms domains create --data-file domain.json --idempotency-key buy-example-org-2026 --yes
 ```
 
 Adding a domain you already own (`"purpose": "link"` or `"app"`) charges the setup
@@ -430,7 +439,7 @@ npx @political-comms/cli projects create \
   --questions-file survey.json
 
 # Send a test to yourself
-npx @political-comms/cli projects test proj_123 --phone +15555550100
+npx @political-comms/cli projects test proj_123 --phone +15555550100 --yes
 
 # Schedule the send
 npx @political-comms/cli projects schedule proj_123 \
@@ -445,7 +454,7 @@ npx @political-comms/cli projects schedule proj_123 \
 # A test skips opted-out numbers without charge and lists them
 # Rehearse a failure without texting a real phone: a test phone number
 # (555-0100 through 555-0199 in any area code) never reaches a carrier
-npx @political-comms/cli projects test proj_123 --phone +12025550101
+npx @political-comms/cli projects test proj_123 --phone +12025550101 --yes
 
 # Message stats for June
 npx @political-comms/cli stats messages --from 2026-06-01 --to 2026-06-30 --json
@@ -454,8 +463,11 @@ npx @political-comms/cli stats messages --from 2026-06-01 --to 2026-06-30 --json
 npx @political-comms/cli conversations list --since 2026-09-01T00:00:00Z
 
 # Reply to a conversation (sends a real SMS, or an MMS with --media-id)
-npx @political-comms/cli conversations reply conv_123 --text "Thanks for reaching out!"
-npx @political-comms/cli conversations reply conv_123 --media-id <media id> --text "Here is the flyer"
+npx @political-comms/cli conversations reply conv_123 --text "Thanks for reaching out!" --yes
+npx @political-comms/cli conversations reply conv_123 --media-id <media id> --text "Here is the flyer" --yes
+
+# Check a reply first: sends nothing and is free
+npx @political-comms/cli conversations reply conv_123 --text "Thanks for reaching out!" --check-only
 ```
 
 ### Survey questions file

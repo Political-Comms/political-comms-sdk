@@ -211,6 +211,18 @@ const WRITES: Case[] = [
     { add_tags: ['VIP'], read: true },
   ],
   [
+    'updateConversation to close',
+    (c) => c.updateConversation('cn_1', { status: 'inactive' }),
+    'PATCH /conversations/cn_1',
+    { status: 'inactive' },
+  ],
+  [
+    'replyToConversation as a check',
+    (c) => c.replyToConversation('cn_1', { text: 'Hi', check_only: true }),
+    'POST /conversations/cn_1/messages',
+    { text: 'Hi', check_only: true },
+  ],
+  [
     'createExport',
     (c) => c.createExport({ type: 'project_results', project_id: 'pr_1', file: 'responses' }),
     'POST /exports',
@@ -517,6 +529,30 @@ describe('paging', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect([0, 1, 2].map((i) => new URL(call(i).url).searchParams.get('cursor'))).toEqual(['start', 'c_2', 'c_3']);
     expect(call(2).url).toContain('organization_id=org_1&limit=2');
+  });
+
+  // The type check is the test: each expect-error fails it when the call starts to compile.
+  it('paginate takes its filters from the list method', async () => {
+    const { client, call } = setup(...Array.from({ length: 5 }, () => pageOf([], null)));
+    const drain = async (rows: AsyncGenerator<unknown>) => void (await rows.next());
+    await drain(client.paginate(client.listBrandsPage, { organization_id: 'org_1' }));
+    await drain(client.paginate(client.listLedgerEntries, { type: 'usage' }));
+    // @ts-expect-error not a filter of listBrandsPage
+    await drain(client.paginate(client.listBrandsPage, { brand: 'b_1' }));
+    // @ts-expect-error still not one beside a known field
+    await drain(client.paginate(client.listBrandsPage, { brand: 'b_1', limit: 2 }));
+    // @ts-expect-error not a ledger entry type
+    await drain(client.paginate(client.listLedgerEntries, { type: 'usages' }));
+    expect(call(0).url).toBe(`${BASE}/brands?organization_id=org_1&cursor=start`);
+    expect(call(1).url).toBe(`${BASE}/ledger?type=usage`);
+  });
+
+  it('listCampaigns and getWebhookEndpoint send their new filters', async () => {
+    const { client, call } = setup();
+    await client.listCampaigns({ ended: true });
+    await client.getWebhookEndpoint('we_1', { deliveries: 'failed' });
+    expect(call(0).url).toBe(`${BASE}/campaigns?ended=true`);
+    expect(call(1).url).toBe(`${BASE}/webhook-endpoints/we_1?deliveries=failed`);
   });
 
   it('paginate works on a cursor list and on a list under an id, and stops fetching when the caller stops', async () => {

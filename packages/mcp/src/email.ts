@@ -8,6 +8,7 @@ import type {
   EmailSuppressionScope,
   ListEmailCampaignRecipientsQuery,
   ListEmailCampaignsQuery,
+  ListEmailSuppressionsQuery,
   TriggerAudience,
   UpdateEmailCampaignRequest,
   UpdateEmailSenderRequest,
@@ -262,7 +263,8 @@ export const EMAIL_RESOURCES: Resource[] = [
         summary: 'Approve a campaign that is awaiting_approval, moving it to ready. Sends nothing.',
         details:
           'Approval is a decision for a person: show the user the email and audience first. It is recorded under ' +
-          'this API key. Use schedule next.',
+          'this API key. Use schedule next. It also approves a paused campaign whose approval an edit cleared, once the ' +
+          'new content is tested (409 EMAIL_CAMPAIGN_TEST_REQUIRED); that one stays paused, so use resume next.',
         input: { id: idParam },
         required: ['id'],
         run: (client, args) => client.approveEmailCampaign(s(args, 'id')),
@@ -318,7 +320,8 @@ export const EMAIL_RESOURCES: Resource[] = [
           'Only api, manual, and provider_refused pauses need this call; the others resume on their own once ' +
           'the cause clears. Errors: 409 SENDING_PAUSED (sending is suspended), 409 ' +
           'EMAIL_CAMPAIGN_TEST_REQUIRED (content changed during the pause: use test, ' +
-          'then resume), 409 CONFLICT (draft, awaiting test or approval, ready, or completed), 400 ' +
+          'then resume), 409 EMAIL_CAMPAIGN_APPROVAL_REQUIRED (that edit cleared the approval: use approve, then ' +
+          'resume), 409 CONFLICT (draft, awaiting test or approval, ready, or completed), 400 ' +
           'for a past resume_at. An already running campaign returns 200 unchanged.',
         input: {
           id: idParam,
@@ -531,7 +534,11 @@ export const EMAIL_RESOURCES: Resource[] = [
     modes: {
       list: {
         summary: 'Addresses suppressed for the organization, one sender identity, or one sending domain.',
-        input: { scope: choice(SCOPES, 'Suppression scope to filter by'), ...pageParams },
+        input: {
+          organization_id: orgDefault,
+          scope: choice(SCOPES, 'Suppression scope to filter by'),
+          ...pageParams,
+        } satisfies Fields<ListEmailSuppressionsQuery>,
         run: (client, args) => client.listEmailSuppressions(bodyOf(args)),
       },
     },
@@ -546,7 +553,7 @@ export const EMAIL_RESOURCES: Resource[] = [
         summary: 'Suppress up to 5000 addresses, so no campaign in the scope emails them.',
         details:
           'This server cannot undo it, so confirm the addresses with the user. Malformed addresses come back in ' +
-          'invalid. For phone numbers, use write_contact_lists import with purpose do_not_contact.',
+          'invalid; already_suppressed lists the ones that keep an earlier unsubscribe, complaint or bounce. For phone numbers, use write_contact_lists import with purpose do_not_contact.',
         input: {
           scope: choice(SCOPES, 'org for every sender, identity for one sender, domain for one sending domain'),
           emails: { ...texts('Addresses to suppress'), minItems: 1, maxItems: 5000 },

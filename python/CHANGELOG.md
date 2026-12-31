@@ -1,8 +1,28 @@
 # Changelog
 
-## [Unreleased]
+## [0.34.0] - 2026-12-31
+
+### Behavior change
+- Date ranges on `GET /messages/stats` and `GET /projects/stats` count both dates in full, in UTC. If you passed the day after the last one you wanted, you now count one day more. They can start 180 and 90 days ago.
+- `GET /projects/stats` with a `status` narrows `summary` too.
+- The Campaign Verify `token` is null in every read. Only the `verify-pin` answer carries it; `token_last4` tells tokens apart.
+- The parent organization (`parent_id`, `parentId`, `parent_org_name`) is null for your key's own organization.
+- The tracking domain list with an `organization_id` answers as that organization sees it: a parent's domain is there only when it is shared, as `inherited`.
+- Creating or updating a webhook endpoint needs a key with `public:read` as well as `public:write`.
+- An API key can no longer remove an opt-out someone on your team added by hand in the app: 409 `OPT_OUT_BY_PERSON`.
+- Editing a paused email campaign clears its approval, and resuming it is then a 409 `EMAIL_CAMPAIGN_APPROVAL_REQUIRED`. Approving works on that paused campaign.
+- Approving a project is a 409 `PROJECT_APPROVERS_PENDING` until its required email approver has approved.
 
 ### Added
+- `reply_to_conversation(..., check_only=True)` checks the wording and sends nothing; `data` holds `warnings`.
+- `update_conversation(..., status="inactive")` closes a conversation, `"active"` reopens it. 409 `CONTACT_OPTED_OUT` when the contact opted out.
+- `organization_id` on `list_conversations` and `list_email_suppressions`.
+- `ended=True` on `list_campaigns`, `list_campaigns_page` and `iter_campaigns`, for the campaigns that are over; each has `ended_at`.
+- `get_project_report` takes the section `errors`: why messages failed, by delivery error code.
+- `get_webhook_endpoint(id, deliveries="all")` or `"failed"` adds `recent_deliveries`.
+- The webhook event `contact_list.status_changed`.
+- New response fields: `cost` on conversation messages, `registration_status` on campaigns, `already_suppressed` on added email suppressions, `warnings` on an added link domain, `field_mapping_complete` on a contact list, and `usageAmount` (usage only) on usage by initiator.
+- The send check codes `outside_local_hours` and `numeric_link`.
 - `POST /projects/{id}/test` answers `202` with `data.not_queued` for messages not sent or charged (`reason` is `SEND_ENQUEUE_FAILED` or `INSUFFICIENT_BALANCE`); it answers `402` or `503` only when no message was sent.
 - The `test_project` docstring covers `data["not_queued"]`.
 - 409 `ORGANIZATION_PAUSED`: new purchases, registrations and submissions are refused while the organization, or one above it, is paused; nothing is charged. Adding funds still works.
@@ -10,6 +30,8 @@
 - `502 VETTING_ORDER_UNCONFIRMED` on `POST /brands/{id}/vet`: the registry did not confirm the order, so its fee is held, not lost. Do not retry at once: wait 10 minutes, then order again; that finds the vetting the fee paid for, or returns the fee first.
 
 ### Changed
+- Writing an email answers within about 40 seconds, or with a 409 `IDEMPOTENCY_CONFLICT` to repeat with the same key; it was about 100.
+- An image imported with `usage: email_asset` can be up to 5 MB, and can be WebP. A file for a text stays at 600 KB.
 - Email HTML on templates and campaigns can be at most 200 KB; a larger body is a 400.
 
 ### Fixed

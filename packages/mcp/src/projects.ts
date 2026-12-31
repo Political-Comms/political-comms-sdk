@@ -550,10 +550,10 @@ export const PROJECTS_RESOURCES: Resource[] = [
           }),
       },
       report: {
-        summary: 'What people replied (reactions and issues), A/B test figures, link clicks, and sends by the hour.',
+        summary: 'What people replied (reactions and issues), A/B test figures, link clicks, sends by the hour, and why messages failed.',
         input: {
           id: idParam,
-          sections: { type: 'string', description: 'Comma-separated: insights, variants, links, timeline. Defaults to insights,variants.' },
+          sections: { type: 'string', description: 'Comma-separated: insights, variants, links, timeline, errors. Defaults to insights,variants.' },
         },
         required: ['id'],
         run: (client, args) => client.getProjectReport(s(args, 'id'), { sections: opt(args, 'sections') }),
@@ -563,7 +563,8 @@ export const PROJECTS_RESOURCES: Resource[] = [
         details:
           '`warnings` each carry `code`, `severity` (high, medium, low), `message`, and `fix` (public link ' +
           'shortener, opt-out missing, brand name missing, restricted terms, spam styling, unicode characters, ' +
-          'link domain unhealthy or new, list not analyzed; new codes may appear); `send_time_hint` (or null) ' +
+          'link domain unhealthy or new, list not analyzed, recipients outside 8 AM to 9 PM their own time; new codes ' +
+          'may appear); `send_time_hint` (or null) ' +
           'says when sends like this see fewer opt-outs. Tell the user what they say and let them decide.',
         input: {
           id: idParam,
@@ -587,14 +588,14 @@ export const PROJECTS_RESOURCES: Resource[] = [
       },
       all_stats: {
         summary: 'Stats per project for the projects created in a date range (at most 31 days, none older than 90).',
-        details: 'end_date itself is not included. Page with limit and offset.',
+        details: 'Both dates are counted in full, in UTC. Page with limit and offset.',
         input: {
           start_date: startDateParam,
           end_date: endDateParam,
           organization_id: orgFilter,
           brand_id: brandFilter,
           campaign_id: campaignFilter,
-          status: choice(STATS_STATUSES, 'Only projects in this status'),
+          status: choice(STATS_STATUSES, 'Only projects in this status; the summary covers them alone'),
           limit: { type: 'number', minimum: 1, maximum: 1000, description: 'Projects to return. Default 100.' },
           offset: { type: 'number', minimum: 0, description: 'Projects to skip. Default 0.' },
         },
@@ -713,7 +714,8 @@ export const PROJECTS_RESOURCES: Resource[] = [
         summary: 'Approve a project that is awaiting_approval, moving it to ready. Sends nothing.',
         details:
           'Approval is a decision for a person: show the user the message, audience and estimated cost first. It is ' +
-          'recorded under this API key. Use schedule or start next.',
+          'recorded under this API key. Use schedule or start next. A 409 PROJECT_APPROVERS_PENDING means a required ' +
+          'email approver has not approved: wait for them, or have an admin remove that approver.',
         input: { id: idParam },
         required: ['id'],
         run: (client, args) => client.approveProject(s(args, 'id')),

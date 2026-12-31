@@ -1,8 +1,28 @@
 # Changelog
 
-## [Unreleased]
+## [0.31.0] - 2026-12-31
+
+### Behavior change
+- `projects test`, `conversations reply`, `drafts approve`, `media delete`, `tags delete` and `contact-lists delete` now need `--yes`, like every other command that sends, charges or deletes. Without it they exit 2 and send no request. Add the flag to scripts that run them.
+- Date ranges on `GET /messages/stats` and `GET /projects/stats` count both dates in full, in UTC. If you passed the day after the last one you wanted, you now count one day more. They can start 180 and 90 days ago.
+- `GET /projects/stats` with a `status` narrows `summary` too.
+- The Campaign Verify `token` is null in every read. Only the `verify-pin` answer carries it; `token_last4` tells tokens apart.
+- The parent organization (`parent_id`, `parentId`, `parent_org_name`) is null for your key's own organization.
+- The tracking domain list with an `organization_id` answers as that organization sees it: a parent's domain is there only when it is shared, as `inherited`.
+- Creating or updating a webhook endpoint needs a key with `public:read` as well as `public:write`.
+- An API key can no longer remove an opt-out someone on your team added by hand in the app: 409 `OPT_OUT_BY_PERSON`.
+- Editing a paused email campaign clears its approval, and resuming it is then a 409 `EMAIL_CAMPAIGN_APPROVAL_REQUIRED`. Approving works on that paused campaign.
+- Approving a project is a 409 `PROJECT_APPROVERS_PENDING` until its required email approver has approved.
 
 ### Added
+- `conversations reply --check-only` checks the wording and sends nothing; it needs no `--yes`.
+- `conversations update --status active|inactive` reopens or closes a conversation.
+- `--organization-id` on `conversations list` and `email suppressions list`.
+- `campaigns list --ended` lists the campaigns that are over.
+- `projects report --sections errors`: why messages failed, by delivery error code.
+- `webhooks endpoints get --deliveries all|failed` lists the endpoint's recent deliveries.
+- Webhook endpoints can subscribe to `contact_list.status_changed`.
+- `domains create` prints the warnings about an added link domain.
 - `POST /projects/{id}/test` answers `202` with `data.not_queued` for messages not sent or charged (`reason` is `SEND_ENQUEUE_FAILED` or `INSUFFICIENT_BALANCE`); it answers `402` or `503` only when no message was sent.
 - `projects test` prints each message that was not queued and why.
 - 409 `ORGANIZATION_PAUSED`: new purchases, registrations and submissions are refused while the organization, or one above it, is paused; nothing is charged. Adding funds still works.
@@ -10,6 +30,8 @@
 - `502 VETTING_ORDER_UNCONFIRMED` on `POST /brands/{id}/vet`: the registry did not confirm the order, so its fee is held, not lost. Do not retry at once: wait 10 minutes, then order again; that finds the vetting the fee paid for, or returns the fee first.
 
 ### Changed
+- An image imported with `usage: email_asset` can be up to 5 MB, and can be WebP. A file for a text stays at 600 KB.
+- Depends on `@political-comms/sdk` ^0.36.0.
 - Email HTML on templates and campaigns can be at most 200 KB; a larger body is a 400.
 
 ## [0.30.0] - 2026-12-28

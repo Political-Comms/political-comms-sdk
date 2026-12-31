@@ -21,7 +21,7 @@ import {
   texts,
   idempotencyKeyParam,
 } from './params.js';
-import { bodyOf, opt, optNum, s, type Fields, type Resource } from './resource.js';
+import { bodyOf, opt, optNum, s, type Args, type Fields, type Resource } from './resource.js';
 
 const REACTIONS = [
   'yes', 'already_did', 'cannot', 'maybe', 'question', 'no', 'stop', 'distrust', 'hostile', 'wrong_person', 'comment',
@@ -35,6 +35,22 @@ const ISSUES = [
 ] satisfies ReplyIssue[];
 
 const LEANINGS = ['support', 'oppose', 'undecided', 'unclear'] satisfies ReplyLeaning[];
+
+const replyFields = {
+  id: idParam,
+  text: { type: 'string', maxLength: 1600, description: 'The reply text. Optional when media_ids is given' },
+  media_ids: {
+    type: 'array',
+    items: { type: 'string' },
+    maxItems: 1,
+    description: 'One media library id, sent as MMS',
+  },
+};
+
+const replyOf = (args: Args) => ({
+  text: opt(args, 'text'),
+  media_ids: args.media_ids as string[] | undefined,
+});
 
 export const CONVERSATIONS_RESOURCES: Resource[] = [
   {
@@ -77,6 +93,7 @@ export const CONVERSATIONS_RESOURCES: Resource[] = [
           'no more than once a minute, advancing updated_since to the newest last_inbound_at seen. There is no ' +
           'status filter; filter the results client side.',
         input: {
+          organization_id: orgFilter,
           project_id: { type: 'string', description: 'Filter to one project' },
           updated_since: {
             type: 'string',
@@ -94,13 +111,13 @@ export const CONVERSATIONS_RESOURCES: Resource[] = [
         run: (client, args) => client.listConversations(bodyOf(args)),
       },
       detail: {
-        summary: 'One conversation: status (active, inactive, or opted_out), contact, counts, last activity.',
+        summary: 'One conversation: status (active, inactive for closed, or opted_out), contact, counts, last activity.',
         input: { id: idParam },
         required: ['id'],
         run: (client, args) => client.getConversation(s(args, 'id')),
       },
       messages: {
-        summary: 'The messages in one conversation, newest first. Reading never marks the thread read.',
+        summary: 'The messages in one conversation, newest first, with what each text you sent cost. Reading never marks the thread read.',
         input: { id: idParam, limit: limitParam, cursor: cursorParam },
         required: ['id'],
         run: (client, args) =>
@@ -108,6 +125,16 @@ export const CONVERSATIONS_RESOURCES: Resource[] = [
             limit: optNum(args, 'limit'),
             cursor: opt(args, 'cursor'),
           }),
+      },
+      check_reply: {
+        summary: 'Check the wording of a reply before sending it. Sends nothing and is free.',
+        details:
+          'Give the same text and media_ids as write_conversations reply. The answer has warnings, each with code, ' +
+          'severity, message and fix; an empty list means nothing was found. public_shortener and numeric_link ' +
+          'would be refused when sent. The key needs public:write.',
+        input: replyFields,
+        required: ['id'],
+        run: (client, args) => client.replyToConversation(s(args, 'id'), { ...replyOf(args), check_only: true }),
       },
     },
   },
@@ -122,34 +149,27 @@ export const CONVERSATIONS_RESOURCES: Resource[] = [
         charges: 'Charges per SMS segment, or one flat-rate MMS when media is attached.',
         details:
           'text is up to 10 SMS parts, or 1500 characters with media. A media id that is not usable returns ' +
-          'MEDIA_NOT_USABLE and nothing is charged. ' + LINK_RULE + ' Final delivery state arrives on the ' +
+          'MEDIA_NOT_USABLE and nothing is charged. ' + LINK_RULE + ' read_conversations check_reply checks the ' +
+          'wording first, free. Final delivery state arrives on the ' +
           'message.sent / message.delivered / message.failed webhooks.',
-        input: {
-          id: idParam,
-          text: { type: 'string', maxLength: 1600, description: 'The reply text to send. Optional when media_ids is given' },
-          media_ids: {
-            type: 'array',
-            items: { type: 'string' },
-            maxItems: 1,
-            description: 'One media library id to send as MMS',
-          },
-        },
+        input: replyFields,
         required: ['id'],
-        run: (client, args) =>
-          client.replyToConversation(s(args, 'id'), {
-            text: opt(args, 'text'),
-            media_ids: args.media_ids as string[] | undefined,
-          }),
+        run: (client, args) => client.replyToConversation(s(args, 'id'), replyOf(args)),
       },
       update: {
-        summary: 'Add inbox tags to a conversation, or mark it read. Free, and messages nobody.',
+        summary: 'Add inbox tags to a conversation, mark it read, or close or reopen it. Free, and messages nobody.',
         details:
-          'Send add_tags, read, or both. This never opts anyone out: an opt-out tag is a 400. These are inbox ' +
+          'Send at least one of add_tags, read and status. A conversation whose contact opted out cannot be closed or ' +
+          'reopened: a 409 CONTACT_OPTED_OUT, and nothing is applied. This never opts anyone out: an opt-out tag is a 400. These are inbox ' +
           'labels, not the contact tags of write_tags.',
         input: {
           id: idParam,
           add_tags: { ...texts("Tag names, case-sensitive: match the organization's inbox tags"), minItems: 1 },
           read: { type: 'boolean', enum: [true], description: 'true marks every message read. It cannot be undone.' },
+          status: choice(
+            ['active', 'inactive'],
+            'inactive closes the conversation, active reopens it. A reply from the contact reopens it.',
+          ),
         },
         required: ['id'],
         run: (client, args) => client.updateConversation(s(args, 'id'), bodyOf(args)),
@@ -284,7 +304,7 @@ export const CONVERSATIONS_RESOURCES: Resource[] = [
         summary: 'Write one email (subject, preview line, HTML) from a brief, or revise source_html.',
         charges: 'Charges one email draft, only when the answer carries the email.',
         details:
-          'Save it with write_email_templates create. The answer can take up to about 100 seconds. An HTTP 409 with ' +
+          'Save it with write_email_templates create. The answer can take up to about 40 seconds. ' + LINK_RULE + ' An HTTP 409 with ' +
           'code IDEMPOTENCY_CONFLICT means the email is still being written: call again with the SAME ' +
           'idempotency_key and arguments after the seconds in Retry-After (not shown here; a few seconds is enough). ' +
           'No second charge. The key answers with the same email for 30 days; a new key writes, and can charge, a ' +

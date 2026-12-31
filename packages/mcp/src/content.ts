@@ -56,7 +56,7 @@ export const CONTENT_RESOURCES: Resource[] = [
         summary: 'Import an image, video, contact card, PDF or calendar invite from an https URL.',
         details:
           'Runs in the background: poll read_media with the id until status is ready. Images are JPEG, PNG or GIF, ' +
-          'videos MP4 or 3GPP; each file at most 600 KB.',
+          'videos MP4 or 3GPP; each file at most 600 KB. With usage email_asset: JPEG, PNG, GIF or WebP, at most 5 MB.',
         input: {
           source_url: text('https URL of the file'),
           name: text('Name in the library'),

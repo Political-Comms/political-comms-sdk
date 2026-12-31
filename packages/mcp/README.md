@@ -46,7 +46,7 @@ A read tool lists. Give it an `id` to read one record, or a `view` for anything 
 | `read_organizations` | `list` (doubles as a credential check), `detail` (contact, mailing address, and branding), `hierarchy` (the full tree with brands). |
 | `read_brands` | `list`, `detail`: 10DLC brands with registration and vetting status. |
 | `read_campaigns` | `list`, `detail` (it can send once `sendable` is true), `throughput`: a 10DLC campaign's T-Mobile daily cap, use today, and AT&T per-minute rates. |
-| `read_campaign_verify_requests` | `list`, `detail`: the check a political committee passes before its brand may text. `tokens` in a verified request are secrets. |
+| `read_campaign_verify_requests` | `list`, `detail`: the check a political committee passes before its brand may text. A verified request lists its `tokens` by their last four characters. |
 | `read_toll_free_verifications` | `list`, `detail`: carrier approval of toll-free numbers. |
 | `read_phone_numbers` | `list` (sending numbers with their channel and what each is assigned to), `detail`, `available` (numbers you can buy). |
 | `read_domains` | `list` (link and app domains, or names bought here), `detail`, `price` (the price of a new name; buys nothing). |
@@ -60,14 +60,14 @@ A read tool lists. Give it an `id` to read one record, or a `view` for anything 
 | `read_media` | `list`, `detail`: the media library. |
 | `read_text_templates` | `list`, `detail`: saved texts, survey questions, and surveys. |
 | `read_message_stats` | Aggregate message stats for a date range. |
-| `read_conversations` | `list` (threads with at least one inbound message; filter by what the reply said), `detail`, `messages`. |
+| `read_conversations` | `list` (threads with at least one inbound message; filter by organization or by what the reply said), `detail`, `messages`, `check_reply` (checks the wording of a reply; sends nothing). |
 | `read_email_campaigns` | `list`, `detail` (with `blocked`: why it will not schedule), `stats` (report tiles and per-link clicks), `report` (totals, with links, bounces, complaints, and timeline on request), `recipients` (what happened to each email). |
 | `read_email_templates` | `list`, `detail` (with the full HTML body). |
 | `read_email_domains` | `list`, `detail` (with the DNS records to publish). |
 | `read_email_senders` | `list`, `detail`: sender identities (From addresses). |
 | `read_email_suppressions` | Lists suppressed addresses at org, identity, or domain scope. |
 | `read_billing` | `usage`: billing usage for a date range; `usage_by_organization` (grouped by who initiated it); `prices` (what the organization pays for each product); `balance` (money available, auto-recharge, saved cards); `ledger`; `invoices`. |
-| `read_webhook_endpoints` | `list`, `detail`: endpoints with delivery health. The signing secret is never returned. |
+| `read_webhook_endpoints` | `list`, `detail`: endpoints with delivery health; `deliveries` adds the recent deliveries of one. The signing secret is never returned. |
 | `read_drafts` | `list` (AI replies, filtered by status, project, or conversation), `detail` (with the record of an approved reply). |
 | `read_exports` | `list`, `detail` (with a download link that works for five minutes). |
 
@@ -120,7 +120,7 @@ A write tool takes a required `action`, that action's own fields, and `confirm: 
 | `write_text_templates` | `create` | Save a text, a survey question, or a whole survey. | No |
 | | `update` | Rename a script or replace its content. | No |
 | `write_conversations` | `reply` | Send a real reply (text, one `media_ids` entry for MMS, or both) inside an existing conversation. | Yes |
-| | `update` | Add inbox tags, or mark the conversation read. | No |
+| | `update` | Add inbox tags, mark the conversation read, or close or reopen it. | No |
 | `write_drafts` | `submit` | Store a reply you wrote as a conversation's pending draft. Sends nothing. | No |
 | | `approve` | Approve a pending draft and send it as a real text. Needs the `updated_at` read with the draft; `409 DRAFT_CHANGED` means it was rewritten since. | Yes |
 | | `reject` | Dismiss a pending draft. | No |
@@ -372,7 +372,7 @@ in `scheduled_timezone`.
 The email write tools need the email entitlement on the organization and return
 `403 ENTITLEMENT_REQUIRED` without it; reads are open. A campaign needs a `test` of its current
 content before `schedule`, and a `resume` that returns `EMAIL_CAMPAIGN_TEST_REQUIRED` needs one
-too. `write_generations` `email_template` drafts an email. There is no inbound email or inbox surface.
+too; one that returns `EMAIL_CAMPAIGN_APPROVAL_REQUIRED` needs `approve` first. `write_generations` `email_template` drafts an email. There is no inbound email or inbox surface.
 
 ### Docs tools
 

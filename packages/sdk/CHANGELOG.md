@@ -1,8 +1,32 @@
 # Changelog
 
-## [Unreleased]
+## [0.36.0] - 2026-12-31
+
+### Behavior change
+- `CampaignVerifyToken.token` is typed `string | null`.
+- Date ranges on `GET /messages/stats` and `GET /projects/stats` count both dates in full, in UTC. If you passed the day after the last one you wanted, you now count one day more. They can start 180 and 90 days ago.
+- `GET /projects/stats` with a `status` narrows `summary` too.
+- The Campaign Verify `token` is null in every read. Only the `verify-pin` answer carries it; `token_last4` tells tokens apart.
+- The parent organization (`parent_id`, `parentId`, `parent_org_name`) is null for your key's own organization.
+- The tracking domain list with an `organization_id` answers as that organization sees it: a parent's domain is there only when it is shared, as `inherited`.
+- Creating or updating a webhook endpoint needs a key with `public:read` as well as `public:write`.
+- An API key can no longer remove an opt-out someone on your team added by hand in the app: 409 `OPT_OUT_BY_PERSON`.
+- Editing a paused email campaign clears its approval, and resuming it is then a 409 `EMAIL_CAMPAIGN_APPROVAL_REQUIRED`. Approving works on that paused campaign.
+- Approving a project is a 409 `PROJECT_APPROVERS_PENDING` until its required email approver has approved.
 
 ### Added
+- `replyToConversation` with `check_only: true` checks the wording and sends nothing. The answer is a `CheckReplyResult` with `warnings`.
+- `updateConversation` takes `status`: `inactive` closes a conversation, `active` reopens it. 409 `CONTACT_OPTED_OUT` when the contact opted out.
+- `organization_id` on `listConversations` and `listEmailSuppressions`.
+- `ConversationMessage.cost`: what a text you sent cost.
+- `listCampaigns` and `listCampaignsPage` take `ended: true`, for the campaigns that are over; each has `ended_at`, and `status` can be `deleted`.
+- `Campaign.registration_status`: the same progress as `campaign_status`, in names you can show your clients.
+- `getProjectReport` takes the section `errors`: why messages failed, by delivery error code (`ProjectReportErrors`).
+- `getWebhookEndpoint(id, { deliveries: 'all' | 'failed' })` adds `recent_deliveries` (`WebhookDelivery`).
+- The webhook event `contact_list.status_changed`, with the types `ContactListStatusChangedEvent` and `ContactListStatusChangedPayload`.
+- `AddEmailSuppressionsResult.already_suppressed`: addresses that keep an earlier unsubscribe, complaint or bounce.
+- `Domain.warnings` on the answer to adding a link domain, `ContactList.field_mapping_complete`, and `usageAmount` (usage only) on usage by initiator.
+- The `SendCheckWarning` codes `outside_local_hours` and `numeric_link`.
 - `POST /projects/{id}/test` answers `202` with `data.not_queued` for messages not sent or charged (`reason` is `SEND_ENQUEUE_FAILED` or `INSUFFICIENT_BALANCE`); it answers `402` or `503` only when no message was sent.
 - `TestProjectResult.not_queued` types that list.
 - 409 `ORGANIZATION_PAUSED`: new purchases, registrations and submissions are refused while the organization, or one above it, is paused; nothing is charged. Adding funds still works.
@@ -10,7 +34,13 @@
 - `502 VETTING_ORDER_UNCONFIRMED` on `POST /brands/{id}/vet`: the registry did not confirm the order, so its fee is held, not lost. Do not retry at once: wait 10 minutes, then order again; that finds the vetting the fee paid for, or returns the fee first.
 
 ### Changed
+- Writing an email answers within about 40 seconds, or with a 409 `IDEMPOTENCY_CONFLICT` to repeat with the same key; it was about 100.
+- An image imported with `usage: email_asset` can be up to 5 MB, and can be WebP. A file for a text stays at 600 KB.
+- `paginate` checks filters against the list method. A callback that is given filters in the second argument needs a typed parameter, or the filters inside the callback.
 - Email HTML on templates and campaigns can be at most 200 KB; a larger body is a 400. The types say so.
+
+### Fixed
+- `paginate` accepts the filters of the list method without a cast, such as `paginate(client.listBrandsPage, { organization_id })`. TypeScript refused them.
 
 ## [0.35.0] - 2026-12-28
 
