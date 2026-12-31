@@ -2321,7 +2321,7 @@ export class PoliticalCommsClient {
   // Prices and exports
   // -------------------------------------------------------------------------
 
-  /** GET /prices. What one organization pays for each product, sorted by `key`. */
+  /** GET /prices. What one organization pays for each product, sorted by `key`. Needs `public:billing`. */
   listPrices(query: ListPricesQuery = {}, options?: RequestOptions): Promise<ApiResponse<CursorPage<Price>>> {
     return this.request(
       'GET',

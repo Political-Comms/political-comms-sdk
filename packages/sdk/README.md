@@ -598,7 +598,8 @@ for await (const entry of client.paginate(client.listLedgerEntries, { type: 'usa
 const { data: invoices } = await client.listInvoices();
 ```
 
-`addFunds` and `updateBalance` need a key with `public:billing`. After a timeout or an unconfirmed
+`addFunds`, `updateBalance` and `listPrices` need a key with `public:billing`, which is granted only
+with `public:write`. After a timeout or an unconfirmed
 payment, repeat `addFunds` with the same amount and key; a new key could charge the card again.
 
 ### No saved card

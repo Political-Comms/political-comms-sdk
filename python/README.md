@@ -141,6 +141,7 @@ client.update_balance(enabled=True, threshold=100, target=500)
 client.add_funds(250, idempotency_key="funds-2026-12-28-a")
 client.list_ledger_entries(from_date="2026-12-01", to_date="2026-12-28")
 client.list_invoices()
+client.list_prices()  # needs public:billing, as do update_balance and add_funds
 
 client.create_opt_out(phone="+12025550143", brand_id="brand_123")
 client.list_opt_outs(phone="+12025550143")  # also delete_opt_out

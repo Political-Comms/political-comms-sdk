@@ -4056,6 +4056,7 @@ class PoliticalCommsClient:
         """GET /prices
 
         What one organization pays for each product (the key's own unless ``organization_id``).
+        Needs ``public:billing``, which is granted only with ``public:write``.
         """
         return self._request(
             "GET",

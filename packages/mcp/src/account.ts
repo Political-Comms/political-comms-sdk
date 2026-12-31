@@ -187,7 +187,7 @@ export const ACCOUNT_RESOURCES: Resource[] = [
         details:
           'unit says what one unit_price buys (an SMS is billed per segment). volume_tiers, when not null, are the ' +
           'monthly volume prices. The campaign_10dlc fee is monthly, and write_campaigns submit charges three months ' +
-          'at once (one for POLITICAL).',
+          'at once (one for POLITICAL). The key needs the billing permission.',
         input: { organization_id: orgDefault, ...pageParams },
         run: (client, args) => client.listPrices(bodyOf(args)),
       },

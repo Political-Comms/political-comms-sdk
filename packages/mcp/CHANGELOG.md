@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Documentation: `read_billing` `prices` needs a key with `public:billing` (granted only with `public:write`); without it the API answers 403.
+
 ## [0.34.0] - 2026-12-31
 
 ### Behavior change

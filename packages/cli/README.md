@@ -259,7 +259,7 @@ email templates delete <id>      Delete an email template (--yes)
 email templates test <id>        SEND a charged test of a template
                                  (--recipient, repeatable; --sender-id; --yes)
 prices list                      List your prices (--organization-id, --limit,
-                                 --cursor)
+                                 --cursor; needs the billing permission)
 exports list                     List CSV exports (--type, --organization-id,
                                  --limit, --cursor)
 exports get <id>                 Show one export and, once completed, its

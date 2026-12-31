@@ -66,7 +66,7 @@ A read tool lists. Give it an `id` to read one record, or a `view` for anything 
 | `read_email_domains` | `list`, `detail` (with the DNS records to publish). |
 | `read_email_senders` | `list`, `detail`: sender identities (From addresses). |
 | `read_email_suppressions` | Lists suppressed addresses at org, identity, or domain scope. |
-| `read_billing` | `usage`: billing usage for a date range; `usage_by_organization` (grouped by who initiated it); `prices` (what the organization pays for each product); `balance` (money available, auto-recharge, saved cards); `ledger`; `invoices`. |
+| `read_billing` | `usage`: billing usage for a date range; `usage_by_organization` (grouped by who initiated it); `prices` (what the organization pays for each product; needs the billing permission); `balance` (money available, auto-recharge, saved cards); `ledger`; `invoices`. |
 | `read_webhook_endpoints` | `list`, `detail`: endpoints with delivery health; `deliveries` adds the recent deliveries of one. The signing secret is never returned. |
 | `read_drafts` | `list` (AI replies, filtered by status, project, or conversation), `detail` (with the record of an approved reply). |
 | `read_exports` | `list`, `detail` (with a download link that works for five minutes). |
